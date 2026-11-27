@@ -1,0 +1,1088 @@
+import * as XLSX from 'xlsx';
+import Papa from 'papaparse';
+import rabbit from 'rabbit-node';
+
+const { zg2uni } = rabbit;
+
+// ============ MYANMAR TEXT UTILITIES (Matching CsvUploader ruleset) ============
+
+export const isZawgyi = (text) => {
+  if (!text) return false;
+  const str = String(text);
+
+  // 1. Definite Zawgyi code points
+  if (/[\u1060-\u1097\u1033\u1034]/.test(str)) return true;
+
+  // 2. ေ at start of string or after boundary/whitespace before consonant
+  if (/(?:^|[\s,.\-()\/0-9၀-၉])\u1031[\u1000-\u1021]/.test(str)) return true;
+
+  // 3. ေ after final syllable markers (asat, tone, vowels) followed by consonant
+  if (/[\u103A\u1038\u1037\u1036\u102B\u102C\u102D\u102E\u102F\u1030\u1032]\u1031[\u1000-\u1021]/.test(str)) return true;
+
+  // 4. Zawgyi diacritic reversals
+  if (/\u103A[\u102F\u1030]/.test(str)) return true;
+  if (/[\u102F\u1030]\u103D/.test(str)) return true;
+  if (/\u103E\u103D/.test(str)) return true;
+  if (/\u1039[^\u1000-\u1021]|\u1039$/.test(str)) return true;
+
+  // 5. \u104E inside word (used as diacritic in Zawgyi)
+  if (/[\u1000-\u1021]\u104E/.test(str)) return true;
+
+  return false;
+};
+
+export const normalizeMyanmarUnicode = (text) => {
+  if (!text) return text;
+  let s = String(text);
+  s = s.replace(/\u1025\u103A/g, '\u1009\u103A');
+  s = s.replace(/\u1025\u1039/g, '\u1009\u1039');
+  return s;
+};
+
+export const ensureUnicode = (text) => {
+  if (!text) return text;
+  let str = String(text);
+  if (isZawgyi(str)) {
+    str = zg2uni(str);
+  }
+  return normalizeMyanmarUnicode(str);
+};
+
+export const deepEnsureUnicode = (value) => {
+  if (typeof value === 'string') return ensureUnicode(value);
+  if (Array.isArray(value)) return value.map(deepEnsureUnicode);
+  if (value !== null && typeof value === 'object') {
+    const result = {};
+    for (const key of Object.keys(value)) {
+      result[key] = deepEnsureUnicode(value[key]);
+    }
+    return result;
+  }
+  return value;
+};
+
+// ── Whitespace & Digit Normalization ──
+export const normalizeWhitespace = (text) => {
+  if (text === null || text === undefined) return '';
+  let s = String(text);
+  s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  s = s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  s = s.replace(/\s+/g, ' ');
+  return s.trim();
+};
+
+export const normalizeCommaList = (text) => {
+  if (!text) return text;
+  const parts = String(text).split(/[,၊]/).map(p => normalizeWhitespace(p)).filter(p => p !== '');
+  return parts.join(', ');
+};
+
+export const myanmarToArabicDigits = (text) => {
+  if (!text) return text;
+  return String(text).replace(/[၀-၉]/g, ch => String('၀၁၂၃၄၅၆၇၈၉'.indexOf(ch)));
+};
+
+export const arabicToMyanmarDigits = (text) => {
+  if (!text) return text;
+  return String(text).replace(/[0-9]/g, ch => '၀၁၂၃၄၅၆၇၈၉'[parseInt(ch, 10)]);
+};
+
+// ── ID Normalization ──
+export const normalizeTaangLandId = (text) => {
+  if (text === null || text === undefined) return '';
+  let s = String(text).trim();
+  if (s === '') return '';
+
+  s = myanmarToArabicDigits(s);
+  s = s.replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '');
+  s = s.replace(/[–—]/g, '-');
+  s = s.replace(/\s*-\s*/g, '-');
+
+  if (/^[Nn][Oo]/i.test(s)) {
+    const digits = s.replace(/^[Nn][Oo][-.,;:|\\/_=#~\s]*/i, '');
+    return 'No - ' + digits;
+  } else if (/^\d/.test(s)) {
+    return 'No - ' + s;
+  }
+  return s;
+};
+
+export const normalizePreviousId = (text) => {
+  if (text === null || text === undefined) return '';
+  let s = String(text);
+  s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  s = s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  const trimmed = s.trim();
+  if (trimmed === '' || trimmed === '-' || trimmed.toLowerCase() === 'n/a' || trimmed.toLowerCase() === 'na' || trimmed === 'မရှိ') {
+    return trimmed === '-' ? '-' : '';
+  }
+
+  s = s.replace(/[–—]/g, '-');
+  s = s.replace(/\s*-\s*/g, '-');
+  s = s.replace(/\s*\/\s*/g, '/');
+  s = s.replace(/\s*\(\s*/g, '(');
+  s = s.replace(/\s*\)\s*/g, ')');
+  s = s.replace(/\s+/g, '');
+
+  s = s.replace(/\/([^\/()]+)\/([၀-၉0-9]+)$/, '($1)$2');
+
+  if (/^[a-zA-Z]+-/.test(s)) {
+    s = s.replace(/^([a-zA-Z]+)-(.*)$/, (match, prefix, digits) => {
+      return prefix.toUpperCase() + '-' + arabicToMyanmarDigits(digits);
+    });
+    return s;
+  }
+
+  if (/^[\u1000-\u102A]+-/.test(s)) {
+    s = s.replace(/^([\u1000-\u102A]+)-(.*)$/, (match, prefix, digits) => {
+      return prefix + '-' + arabicToMyanmarDigits(digits);
+    });
+    return s;
+  }
+
+  s = arabicToMyanmarDigits(s);
+  return s;
+};
+
+export const normalizeNationality = (text) => {
+  if (text === null || text === undefined) return '';
+  let s = String(text);
+  s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  s = s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  s = s.replace(/\s*\+\s*/g, '+');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+};
+
+export const isAllowedEnglishOccupation = (text) => {
+  if (!text) return false;
+  const s = String(text).trim();
+  return /^tea(\s+(farm|farmer|plantation|worker|garden))?$/i.test(s);
+};
+
+export const normalizeOccupation = (text) => {
+  if (text === null || text === undefined) return '';
+  let s = String(text);
+  s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  s = s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  const trimmed = s.trim();
+  if (isAllowedEnglishOccupation(trimmed)) {
+    return 'လက်ဖက်';
+  }
+  return s.replace(/\s+/g, ' ').trim();
+};
+
+export const normalizeDateOfBirth = (text) => {
+  if (text === null || text === undefined) return '';
+  let s = String(text).trim();
+  if (s === '') return '';
+  s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  s = s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  s = s.replace(/\s+/g, '');
+  s = s.replace(/[-\/\uff0e\u3002\u104a\u104b,]/g, '.');
+  const parts = s.split('.');
+  if (parts.length === 3 && parts.every(p => /^\d+$/.test(myanmarToArabicDigits(p)))) {
+    const [d, m, y] = parts;
+    const padArabic = (v) => { const a = myanmarToArabicDigits(v); return a.length === 1 ? '0' + a : a; };
+    const padArabicYear = (v) => {
+      let arabic = myanmarToArabicDigits(v);
+      if (arabic.length === 2) {
+        const yr = parseInt(arabic, 10);
+        arabic = String(yr >= 30 ? 1900 + yr : 2000 + yr);
+      }
+      return arabic;
+    };
+    const englishDob = `${padArabic(d)}.${padArabic(m)}.${padArabicYear(y)}`;
+    return arabicToMyanmarDigits(englishDob);
+  }
+  return arabicToMyanmarDigits(s);
+};
+
+export const validateDateOfBirth = (text) => {
+  if (text === null || text === undefined) return 'မွေးသက္ကရာဇ် ဖြည့်စွက်ရန် လိုအပ်ပါသည် (Date of Birth is required, format: d.m.yyyy or dd.mm.yyyy)';
+  const raw = String(text).trim();
+  if (raw === '' || raw === '-') return 'မွေးသက္ကရာဇ် ဖြည့်စွက်ရန် လိုအပ်ပါသည် (Date of Birth is required, format: d.m.yyyy or dd.mm.yyyy)';
+  if (/[-/,]/.test(raw)) {
+    return `မွေးသက္ကရာဇ် "${text}" တွင် (-), (/) သို့မဟုတ် (,) မသုံးရပါ — အစက် (.) ဖြင့်သာ ရေးရမည် (ဥပမာ - ၁၅.၀၆.၁၉၈၅)`;
+  }
+  const s = myanmarToArabicDigits(raw);
+  const match = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!match) return `မွေးသက္ကရာဇ် "${text}" ပုံစံမမှန်ပါ။ စံပုံစံ - dd.mm.yyyy ဥပမာ - ၁၅.၀၆.၁၉၈၅ (Required: dd.mm.yyyy with dots)`;
+  const day = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const year = parseInt(match[3], 10);
+  const currentYear = new Date().getFullYear();
+  if (month < 1 || month > 12) return `မွေးသက္ကရာဇ် "${text}" တွင် လအမှားဖြစ်နေသည် (Month must be 01-12)`;
+  if (day < 1 || day > 31) return `မွေးသက္ကရာဇ် "${text}" တွင် ရက်အမှားဖြစ်နေသည် (Day must be 01-31)`;
+  if (year < 1900 || year > currentYear) return `မွေးသက္ကရာဇ် "${text}" တွင် ခုနှစ်အမှားဖြစ်နေသည် (Year must be 1900-${currentYear})`;
+  const dt = new Date(year, month - 1, day);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return `မွေးသက္ကရာဇ် "${text}" သည် ပြက္ခဒိန်အရ မှန်ကန်သောရက်စွဲမဟုတ်ပါ (Not a real calendar date)`;
+  }
+  return null;
+};
+
+// ── Myanmar Unicode Dictionaries ──
+const MYANMAR_SYLLABLE_PAT = /[\u1000-\u1021\u1023-\u1027\u1029\u102A\u103F\u1040-\u1049\u104E](\u1039[\u1000-\u1021]|[\u103B-\u103E\u105A-\u105D])*\u103A?[\u1037\u1038]?/g;
+
+export const DICTS = {
+  religions: ['ဗုဒ္ဓဘာသာ', 'ခရစ်ယာန်', 'အစ္စလာမ်', 'ဟိန္ဒူ', 'နတ်ကိုးကွယ်'],
+  nationalities: [
+    'တအာင်း', 'ဗမာ', 'ရှမ်း', 'ကချင်', 'ကရင်', 'ချင်း', 'မွန်', 'ရခိုင်',
+    'ဝ', 'ပအိုဝ်း', 'ဓနု', 'ကိုးကန့်', 'လားဟူ', 'လီဆူ', 'အင်းသား', 'ကယား',
+    'တရုတ်', 'ကုလား', 'ပြည်နယ်ခြားသား'
+  ],
+  relationships: [
+    'ဦးစီး', 'အိမ်ထောင်ဦးစီး', 'ဇနီး', 'ခင်ပွန်း', 'ခင်ပွန်းသည်', 'ဇနီးမယား',
+    'အဖေ', 'အမေ', 'ဖခင်', 'မိခင်', 'ခမည်း', 'မယ်တော်',
+    'သား', 'သမီး', 'သားကြီး', 'သားလတ်', 'သားငယ်', 'သမီးကြီး', 'သမီးလတ်', 'သမီးငယ်', 'သားမက်', 'ချွေးမ',
+    'ညီ', 'မောင်', 'မောင်လေး', 'အစ်ကို', 'အကို', 'မမ', 'အစ်မ', 'ညီမ', 'နှမ',
+    'ဖိုးဖိုး', 'ဖွားဖွား', 'အဘိုး', 'အဘွား', 'မြေး', 'မြေးယောက်ျား', 'မြေးမိန်းမ', 'မြစ်',
+    'ဦးလေး', 'ဒေါ်လေး', 'ဦးကြီး', 'ဒေါ်ကြီး', 'ဘကြီး', 'အရီး',
+    'တူ', 'တူမ', 'ဝမ်းကွဲ', 'ဝမ်းကွဲမောင်နှမ',
+    'ယောက္ခမ', 'ယောက္ခမယောကျ်ား', 'ယောက္ခမမိန်းမ', 'ခဲအို', 'ခယ်မ',
+    'ထွေးအဖ', 'ထွေးအမ', 'မယားသား', 'မယားပါသား', 'မယားသမီး', 'မယားပါသမီး',
+    'ခင်ပွန်းသား', 'ခင်ပွန်းသမီး', 'ဆွေမျိုး', 'အိမ်ဖော်', 'ဧည့်သည်',
+    'မရီး', 'ယောက်ဖ', 'ယောက်ဖလေး', 'ခေါင်းမ', 'သမီးတော်', 'သားတော်',
+    'အရီးမ', 'အရီးကြီး', 'ဘကြီးလေး', 'ဘ', 'မြေးသား', 'မြေးသမီး',
+    'မြစ်ယောက်ျား', 'မြစ်မိန်းမ', 'မြေးချွေးမ', 'မြေးသားမက်',
+    'တူသား', 'တူသမီး', 'ဝမ်းကြ', 'ဆွေကြီး', 'ဆွေငယ်',
+  ],
+};
+
+const segmentSyllables = (text) => {
+  if (!text) return [];
+  return text.match(MYANMAR_SYLLABLE_PAT) || [];
+};
+
+const getLevenshteinDistance = (a, b) => {
+  const tmp = [];
+  for (let i = 0; i <= a.length; i++) tmp[i] = [i];
+  for (let j = 0; j <= b.length; j++) tmp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      tmp[i][j] = Math.min(
+        tmp[i - 1][j] + 1,
+        tmp[i][j - 1] + 1,
+        tmp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+  }
+  return tmp[a.length][b.length];
+};
+
+const getSpellingSuggestion = (word, dict) => {
+  if (!word || !dict) return null;
+  let minDistance = 999;
+  let closestMatch = null;
+  for (const entry of dict) {
+    const dist = getLevenshteinDistance(word, entry);
+    if (dist > 0 && dist <= 2 && dist < minDistance) {
+      minDistance = dist;
+      closestMatch = entry;
+    }
+  }
+  return closestMatch;
+};
+
+const validateDiacriticOrdering = (syllable) => {
+  if (!syllable) return null;
+  const medials = 'ျြွှ', vowels = 'ါာိီုူေဲ', asat = '်', tones = '့း';
+  let maxMedialIdx = -1, minVowelIdx = 999, maxVowelIdx = -1, asatIdx = -1, minToneIdx = 999;
+  for (let i = 0; i < syllable.length; i++) {
+    const char = syllable[i];
+    if (medials.includes(char)) maxMedialIdx = Math.max(maxMedialIdx, i);
+    if (vowels.includes(char)) { minVowelIdx = Math.min(minVowelIdx, i); maxVowelIdx = Math.max(maxVowelIdx, i); }
+    if (char === asat) asatIdx = i;
+    if (tones.includes(char)) minToneIdx = Math.min(minToneIdx, i);
+  }
+  if (maxMedialIdx !== -1 && minVowelIdx !== 999 && maxMedialIdx > minVowelIdx)
+    return 'မီးစွဲသင်္ကေတများသည် သရသင်္ကေတများ၏ ရှေ့တွင်ရှိရမည် (Medial signs must appear before vowel signs)';
+  if (maxVowelIdx !== -1 && asatIdx !== -1 && maxVowelIdx > asatIdx)
+    return 'သရသင်္ကေတများသည် အသတ် (်) ၏ ရှေ့တွင်ရှိရမည် (Vowel signs must appear before asat)';
+  if (asatIdx !== -1 && minToneIdx !== 999 && asatIdx > minToneIdx)
+    return 'အသတ် (်) သည် အောက်ကမြစ်/ဝစ္စပေါက်တို့၏ ရှေ့တွင်ရှိရမည် (Asat must appear before tone marks)';
+  if (maxVowelIdx !== -1 && minToneIdx !== 999 && maxVowelIdx > minToneIdx)
+    return 'သရသင်္ကေတများသည် အောက်ကမြစ်/ဝစ္စပေါက်တို့၏ ရှေ့တွင်ရှိရမည် (Vowel signs must appear before tone marks)';
+  return null;
+};
+
+export const validateMyanmarText = (text, fieldKey = null) => {
+  if (!text || typeof text !== 'string') return null;
+  const str = text.trim();
+  if (str === '' || str === '-') return null;
+  const hasMyanmarChars = /[\u1000-\u109F]/.test(str);
+  if (!hasMyanmarChars) return null;
+
+  const issues = [];
+
+  if (/([\u102B-\u103E])\1/.test(str)) {
+    const match = str.match(/([\u102B-\u103E])\1/);
+    const dupChar = match[1];
+    let customMsg = `သရ/အသံပြောင်းသင်္ကေတ "${dupChar}" အား နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Duplicate diacritic/vowel sign)`;
+    if (dupChar === 'း') customMsg = `ဝစ္စနှစ်လုံးပေါက် (း) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Visarga - e.g. "လားး")`;
+    if (dupChar === 'ံ') customMsg = `သေးသေးတင် (ံ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Anusvara - e.g. "ကံံ")`;
+    if (dupChar === '့') customMsg = `အောက်ကမြစ် (့) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Dot-Below - e.g. "က့့")`;
+    if (dupChar === 'ါ' || dupChar === 'ာ') customMsg = `ရေးချ (${dupChar}) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double -aa vowel - e.g. "လာာ")`;
+    if (dupChar === 'ိ') customMsg = `လုံးကြီးတင် (ိ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Lon-gyi-tin)`;
+    if (dupChar === 'ီ') customMsg = `ဆံခတ် (ီ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double San-khat - e.g. "ဒီီ")`;
+    if (dupChar === 'ု' || dupChar === 'ူ') customMsg = `တစ်ချောင်းငင်/နှစ်ချောင်းငင် (${dupChar}) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Lower Vowel - e.g. "သူူ")`;
+    if (dupChar === '်') customMsg = `အသတ် (်) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Asat - e.g. "မင်း်")`;
+    if (dupChar === 'ျ') customMsg = `ယပင့် (ျ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Ya-Pin - e.g. "ကျျ")`;
+    if (dupChar === 'ြ') customMsg = `ရရစ် (ြ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Ya-Yit - e.g. "ကြြ")`;
+    if (dupChar === 'ွ') customMsg = `ဝဆွဲ (ွ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Wa-Sway - e.g. "ကွွ")`;
+    if (dupChar === 'ှ') customMsg = `ဟထိုး (ှ) နှစ်ကြိမ်ဆက်တိုက် ထပ်ရိုက်မိနေပါသည် (Double Ha-Hto - e.g. "လှှ")`;
+    issues.push(customMsg);
+  }
+
+  if (/[\u102D\u102E\u1036][\u102D\u102E\u1036]/.test(str)) {
+    const match = str.match(/([\u102D\u102E\u1036])([\u102D\u102E\u1036])/);
+    if (match && match[1] !== match[2]) {
+      issues.push(`အပေါ်တင်သရများ ထပ်ဆင့်ငြိစွန်းနေပါသည် "${match[1]}" နှင့် "${match[2]}" (Upper Vowel Clash - e.g. "နီိ")`);
+    }
+  }
+  if (/[\u102F\u1030][\u102F\u1030]/.test(str)) {
+    const match = str.match(/([\u102F\u1030])([\u102F\u1030])/);
+    if (match && match[1] !== match[2]) {
+      issues.push(`အောက်ဆွဲသရများ ထပ်ဆင့်ငြိစွန်းနေပါသည် "${match[1]}" နှင့် "${match[2]}" (Lower Vowel Clash - e.g. "ထူု")`);
+    }
+  }
+
+  if (/[\u1023\u1024\u1025\u1027\u1028\u1029\u102A][\u102B-\u103E]/.test(str)) {
+    const match = str.match(/([\u1023\u1024\u1025\u1027\u1028\u1029\u102A])([\u102B-\u103E])/);
+    issues.push(`အသံပြည့်သရ "${match[1]}" ပေါ်တွင် နောက်ထပ် သရသင်္ကေတ "${match[2]}" ထပ်ဆင့်မွမ်းမံခြင်းမှာ အမှားဖြစ်ပါသည် (Redundant independent vowel marking)`);
+  }
+  if (/ဦ[\u102B-\u1037\u1039-\u103E]/.test(str)) {
+    const match = str.match(/ဦ([\u102B-\u1037\u1039-\u103E])/);
+    issues.push(`အသံပြည့်သရ "ဦ" ပေါ်တွင် နောက်ထပ် သရသင်္ကေတ "${match[1]}" ထပ်ဆင့်မွမ်းမံခြင်းမှာ အမှားဖြစ်ပါသည် (Redundant independent vowel marking)`);
+  }
+
+  if (/\u1004\u103A\u1039([\u1000-\u1021])\1/.test(str)) {
+    const match = str.match(/\u1004\u103A\u1039([\u1000-\u1021])\1/);
+    issues.push(`ကင်းစီး (င်္) အောက်တွင် ဗျည်း "${match[1]}" နှစ်ကြိမ်ထပ်နေပါသည် (Kinzi duplication - e.g. "မင်္ဂဂါ")`);
+  }
+
+  if (/(\u1039)\1/.test(str)) issues.push('မမှန်ကန်သော ပေါင်းစပ်မှု - Stacking mark (္) ဆင့်ထပ်နေပါသည် (Duplicate virama)');
+  if (/\u1031[^\u1000-\u102A\u1040-\u1049]*\u1031/.test(str)) issues.push('ေသင်္ကေတ တစ်လုံးထက်ပို၍ ရှေ့ဆင့်နောက်ဆင့် ဖြစ်နေပါသည် (Multiple ေ in sequence)');
+
+  const syllablesForECheck = segmentSyllables(str);
+  for (const syl of syllablesForECheck) {
+    const eCount = (syl.match(/\u1031/g) || []).length;
+    if (eCount > 1) {
+      issues.push(`သတ်ပုံမှားယွင်းနေပါသည် - စာလုံး "${syl}" တွင် ေ တစ်လုံးထက်ပိုနေပါသည်`);
+      break;
+    }
+  }
+  if (/\u1039[^\u1000-\u102A]/.test(str)) issues.push('ဗျည်းဆင့်သင်္ကေတ (္) ပြီးနောက် ဗျည်းအက္ခရာ မရှိပါ (Invalid stacking)');
+  if (/\u1039$/.test(str)) issues.push('စာသားအဆုံးတွင် ဗျည်းဆင့်သင်္ကေတ (္) မရှိရပါ (Stacking mark at end)');
+
+  const syllables = segmentSyllables(str);
+  for (const syl of syllables) {
+    const orderingError = validateDiacriticOrdering(syl);
+    if (orderingError) {
+      issues.push(`အစီအစဉ်လွဲမှားမှု "${syl}": ${orderingError}`);
+    }
+  }
+
+  if (fieldKey) {
+    if (fieldKey === 'religious') {
+      if (!DICTS.religions.some(r => r === str)) {
+        const sugg = getSpellingSuggestion(str, DICTS.religions);
+        if (sugg) issues.push(`Did you mean "${sugg}"?`);
+      }
+    } else if (fieldKey === 'nationality' || fieldKey === 'resident_status') {
+      if (str.startsWith('+') || str.endsWith('+') || str.includes('++')) {
+        issues.push('လူမျိုးပေါင်းစပ်မှု ပုံစံမမှန်ပါ (ဥပမာ - ဝ+တအာင်း)');
+      } else {
+        const parts = str.split('+').map(p => p.trim()).filter(Boolean);
+        for (const part of parts) {
+          if (!DICTS.nationalities.some(r => r === part)) {
+            const sugg = getSpellingSuggestion(part, DICTS.nationalities);
+            if (sugg) {
+              issues.push(`လူမျိုး "${part}" အတွက် "${sugg}" ကို ဆိုလိုပါသလား? (Did you mean "${sugg}"?)`);
+            } else {
+              issues.push(`လူမျိုး "${part}" သည် သတ်မှတ်ထားသော လူမျိုးစာရင်းတွင် မပါဝင်ပါ (Invalid nationality: "${part}")`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const myanmarSegments = str.split(/[\s,\-\/\.\(\)\+0-9၀-၉]+/);
+  for (const seg of myanmarSegments) {
+    if (/[\u1000-\u109F]/.test(seg) && /[a-zA-Z]/.test(seg)) {
+      issues.push('အင်္ဂလိပ်စာလုံးနှင့် မြန်မာစာလုံး ရောနှောမသုံးရပါ (Latin characters mixed with Myanmar)');
+      break;
+    }
+  }
+
+  return issues.length > 0 ? issues.join('; ') : null;
+};
+
+// ── Auto-correct helpers ──
+export const autoCorrectDistrict = (value) => {
+  if (!value || typeof value !== 'string') return value;
+  const str = value.trim();
+  if (str === '') return str;
+  const m = str.match(/^(.+?)ခရိုင်$/);
+  if (m && !str.includes(' ခရိုင်')) return `${m[1].trim()} ခရိုင်`;
+  return str;
+};
+
+export const autoCorrectTownship = (value) => {
+  if (!value || typeof value !== 'string') return value;
+  const str = value.trim();
+  if (str === '') return str;
+  const m = str.match(/^(.+?)မြို့နယ်$/);
+  if (m && !str.includes(' မြို့နယ်')) return `${m[1].trim()} မြို့နယ်`;
+  return str;
+};
+
+export const autoCorrectWardVillageGroup = (value) => {
+  if (!value || typeof value !== 'string') return value;
+  let str = value.trim();
+  if (str === '') return str;
+
+  str = str.replace(/ရက်ကွက်/g, 'ရပ်ကွက်');
+  str = str.replace(/ရပ်ကွပ်/g, 'ရပ်ကွက်');
+  str = str.replace(/ကျေးရွာအုပ်စု/g, 'အုပ်စု');
+  str = str.replace(/ရွာအုပ်စု/g, 'အုပ်စု');
+  str = str.replace(/ကျေးရွာ/g, 'ရွာ');
+
+  const wardM = str.match(/^(.+?)ရပ်ကွက်$/);
+  if (wardM && !str.includes(' ရပ်ကွက်')) return `${wardM[1].trim()} ရပ်ကွက်`;
+  const villageM = str.match(/^(.+?)ရွာ$/);
+  if (villageM && !str.includes(' ရွာ') && str !== 'ရွာ') return `${villageM[1].trim()} ရွာ`;
+  const groupM = str.match(/^(.+?)အုပ်စု$/);
+  if (groupM && !str.includes(' အုပ်စု')) return `${groupM[1].trim()} အုပ်စု`;
+  return str;
+};
+
+export const formatHouseholdNo = (value) => {
+  if (!value) return value;
+  let v = String(value).replace(/\s*-\s*/g, '-');
+  v = v.replace(/-/g, ' - ');
+  v = v.replace(/  +/g, ' ').trim();
+  return v;
+};
+
+// ── Strict validators ──
+export const validateHouseholdNo = (value) => {
+  if (!value || typeof value !== 'string' || value.trim() === '') return 'အိမ်ထောင်စုနံပါတ် မဖြစ်မနေလိုအပ်ပါသည်';
+  const str = value.trim();
+  if (str === 'UNKNOWN' || str === 'UNKNOWN-1') return 'အိမ်ထောင်စုနံပါတ်သည် "UNKNOWN" ဖြစ်လို့မရပါ';
+  if (/[/.,၊]/.test(str)) return 'ခွဲပြားခြင်း အမှတ်များဖြစ်သော /, ., နှင့် , များကို မသုံးရပါ - ဟိုင်ဖင် (-) သာသုံးပါ';
+
+  if (/ရပ်ကွက်|ရွာ|အုပ်စု/.test(str)) {
+    return 'ရပ်ကွက်၊ ရွာ၊ အုပ်စု ဟူသော စကားလုံးများ မပါဝင်ရပါ (ဥပမာ - "ဟိုခိုရပ်ကွက်-၂" အစား "ဟိုခို-၂" ဟုသာ ရေးရမည်)';
+  }
+
+  const hhNoRegex = /^[a-zA-Z\u1000-\u109F\s]+(?:\s*[-–—]\s*)[0-9၀-၉]+$/;
+  if (!hhNoRegex.test(str)) return 'ပုံစံမမှန်ပါ - "အမည်-နံပါတ်" သို့မဟုတ် "အမည် - နံပါတ်" ပုံစံဖြစ်ရမည် (ဥပမာ - ကောင်းတပ်-၁)';
+  return null;
+};
+
+export const validateTaangLandId = (value) => {
+  if (!value || typeof value !== 'string' || value.trim() === '') return null;
+  const str = value.trim();
+
+  if (!str.startsWith('No - ')) {
+    return 'နံပါတ်ပုံစံသည် "No - " ဖြင့် စတင်ရပါမည် (ဥပမာ - No - 01001412000123456)';
+  }
+
+  const numericPart = str.substring(5);
+  if (!/^[0-9]+$/.test(numericPart)) {
+    return 'Ta\'ang Land ID နံပါတ်ကို English နံပါတ်ဖြင့်သာ ဖြည့်သွင်းရပါမည် (English digits only)';
+  }
+
+  if (numericPart.length <= 3) return "Ta'ang Land ID No. must have more than 3 digits";
+  if (numericPart.length >= 20) return "Ta'ang Land ID No. must have less than 20 digits";
+  return null;
+};
+
+export const validatePreviousId = (value) => {
+  if (!value || typeof value !== 'string') return null;
+  const str = value.trim();
+  if (str === '' || str === '-' || str.toLowerCase() === 'n/a' || str.toLowerCase() === 'na' || str === 'မရှိ') {
+    return null;
+  }
+
+  const nrcRegex = /^(?:[၁-၉]|၁[၀-၄])\/[\u1000-\u102A\u103B-\u103E]+\([\u1000-\u103E]+\)[၀-၉]{6}$/;
+  if (nrcRegex.test(str)) {
+    return null;
+  }
+
+  const codeRegex = /^(?:[A-Z]{2,10}|[\u1000-\u102A]{2,10})-[၀-၉]{4,8}$/;
+  if (codeRegex.test(str)) {
+    return null;
+  }
+
+  if (str.includes('/')) {
+    const slashParts = str.split('/');
+    const statePart = slashParts[0];
+
+    const stateNum = parseInt(myanmarToArabicDigits(statePart), 10);
+    if (isNaN(stateNum) || stateNum < 1 || stateNum > 14) {
+      return `တိုင်း/ပြည်နယ် အမှတ်စဉ် မှားယွင်းနေပါသည် "${statePart}" - ၁ မှ ၁၄ အတွင်း ဖြစ်ရပါမည် (State code must be 1 to 14, e.g. ၁၃/)`;
+    }
+
+    if (!str.includes('(') || !str.includes(')')) {
+      return `နိုင်ငံသားစိစစ်ရေးကတ် အမျိုးအစား ကွင်းစကွင်းပိတ် ထည့်သွင်းရန် လိုအပ်ပါသည် (ဥပမာ - (နိုင်))`;
+    }
+
+    const digitsMatch = str.match(/[၀-၉0-9]+$/);
+    if (!digitsMatch || digitsMatch[0].length !== 6) {
+      return `မှတ်ပုံတင်နံပါတ်အဆုံးတွင် ဂဏန်း ၆ လုံး ဖြစ်ရပါမည် (ဥပမာ - ၀၅၀၉၈၃)`;
+    }
+
+    return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "၁၃/နမတ(နိုင်)၀၅၀၉၈၃"`;
+  }
+
+  if (str.includes('-')) {
+    const parts = str.split('-');
+    const prefix = parts[0].trim();
+    const digits = parts[1] ? parts[1].trim() : '';
+
+    if (!/^[A-Z]{2,10}$/i.test(prefix) && !/^[\u1000-\u102A]{2,10}$/.test(prefix)) {
+      return `ရှေ့အက္ခရာကုဒ် "${prefix}" ပုံစံမမှန်ပါ (ဥပမာ - MNTN သို့မဟုတ် မတန)`;
+    }
+
+    if (!/^[၀-၉0-9]{4,8}$/.test(digits)) {
+      return `ဟိုင်ဖင် (-) နောက်တွင် ဂဏန်း ၆ လုံး ထည့်သွင်းရပါမည် (ဥပမာ - MNTN-၀၀၁၂၇၄)`;
+    }
+
+    return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "MNTN-၀၀၁၂၇၄" သို့မဟုတ် "၁၃/နမတ(နိုင်)၀၅၀၉၈၃"`;
+  }
+
+  return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "၁၃/နမတ(နိုင်)၀၅၀၉၈၃" သို့မဟုတ် "MNTN-၀၀၁၂၇၄" ဖြစ်ရပါမည်`;
+};
+
+const detectWardVillageGroupType = (value) => {
+  if (!value || typeof value !== 'string') return 'unknown';
+  const str = value.trim();
+  if (str.includes('ရပ်ကွက်')) return 'ward';
+  if (str.includes('အုပ်စု')) return 'group';
+  if (str.includes('ရွာ')) return 'village';
+  return 'unknown';
+};
+
+export const validateWardVillageGroup = (value) => {
+  if (!value || typeof value !== 'string' || value.trim() === '') return 'ရပ်ကွက်/ရွာ/အုပ်စု မဖြစ်မနေလိုအပ်ပါသည်';
+  const raw = value.trim();
+  if (/ရက်ကွက်|ရပ်ကွပ်/.test(raw)) {
+    return 'စာလုံးပေါင်းမှားနေပါသည် — "ရပ်ကွက်" ဟု မှန်ကန်စွာ ရေးသားပါ';
+  }
+  if (/ကျေးရွာအုပ်စု|ရွာအုပ်စု/.test(raw)) {
+    return '"ကျေးရွာအုပ်စု / ရွာအုပ်စု" ဟု မရေးရပါ — "အုပ်စု" ဟုသာ ရေးသားပါ';
+  }
+  if (/ကျေးရွာ/.test(raw)) {
+    return '"ကျေးရွာ" ဟု မရေးရပါ — "ရွာ" ဟုသာ ရေးသားပါ';
+  }
+  if (raw.includes('၊')) {
+    return 'ရွာနှင့် အုပ်စုကြားတွင် မြန်မာပုဒ်ဖြတ် (၊) မသုံးရပါ — English ကော်မာ (,) သာ သုံးပါ';
+  }
+  const segments = raw.split(',').map(s => s.trim()).filter(Boolean);
+  for (const seg of segments) {
+    const type = detectWardVillageGroupType(seg);
+    if (type === 'unknown') {
+      return '"ရပ်ကွက်" ၊ "ရွာ" သို့မဟုတ် "အုပ်စု" စကားလုံးတစ်ခုခု မဖြစ်မနေ ထည့်သွင်းပေးရမည်။ ဥပမာ — "အောင်မေတ္တာ ရပ်ကွက်" ၊ "အောင်ချမ်းသာ ရွာ" ၊ "အောင်မင်္ဂလာ အုပ်စု"';
+    }
+    if (
+      (seg.endsWith('ရပ်ကွက်') && !seg.endsWith(' ရပ်ကွက်')) ||
+      (seg.endsWith('ရွာ') && seg !== 'ရွာ' && !seg.endsWith(' ရွာ')) ||
+      (seg.endsWith('အုပ်စု') && !seg.endsWith(' အုပ်စု'))
+    ) {
+      return `အမည်နှင့် "ရပ်ကွက် / ရွာ / အုပ်စု" ကြားတွင် Space bar တစ်ချက် ခြားပေးရမည် (ဥပမာ — "အောင်မေတ္တာ ရပ်ကွက်")`;
+    }
+  }
+  return null;
+};
+
+// ============ EXCEL HEADER MAPPING ============
+
+export const STANDARD_CSV_HEADERS = [
+  'Household No.',
+  'Name',
+  'Date of birth',
+  'Gender',
+  "Father's Name",
+  "Mother's Name",
+  'Household Relationship',
+  'Occupation',
+  'Previous ID No.',
+  "Ta'ang Land ID No.",
+  'Nationality',
+  'Resident Status',
+  'Religious',
+  'House NO.',
+  'Ward / Village / Group',
+  'Township',
+  'District',
+  'Submission Date',
+];
+
+export const ExcelHeaderMap = {
+  'Household No.': 'household_no',
+  'Name': 'name',
+  'Date of birth': 'date_of_birth',
+  'Gender': 'gender',
+  "Father's Name": 'fathers_name',
+  "Mother's Name": 'mothers_name',
+  'Household Relationship': 'household_relationship',
+  'Occupation': 'occupation',
+  'Previous ID No.': 'previous_id_no',
+  'Previous ID No': 'previous_id_no',
+  'Previous ID': 'previous_id_no',
+  'Previous Id No.': 'previous_id_no',
+  'Previous Id No': 'previous_id_no',
+  'Previous Id': 'previous_id_no',
+  "Ta'ang Land ID No.": 'taang_land_id_no',
+  'Nationality': 'nationality',
+  'Resident Status': 'resident_status',
+  'Religious': 'religious',
+  'House NO.': 'house_no',
+  'Ward / Village / Group': 'ward_village_group',
+  'Township': 'township',
+  'District': 'district',
+  'Submission Date': 'submission_date',
+};
+
+export const MYANMAR_FIELDS = [
+  { key: 'name', label: 'အမည်' },
+  { key: 'fathers_name', label: 'အဖေရဲ့အမည်' },
+  { key: 'mothers_name', label: 'အမေရဲ့အမည်' },
+  { key: 'household_relationship', label: 'တော်စပ်ပုံ' },
+  { key: 'occupation', label: 'အလုပ်အကိုင်' },
+  { key: 'nationality', label: 'လူမျိုး' },
+  { key: 'religious', label: 'ဘာသာ' },
+  { key: 'ward_village_group', label: 'ရပ်ကွက်/ရွာ/အုပ်စု' },
+  { key: 'township', label: 'မြို့နယ်' },
+  { key: 'district', label: 'ခရိုင်' },
+  { key: 'resident_status', label: 'နေထိုင်ခွင့်အဆင့်' },
+];
+
+export const FieldLabels = {
+  household_no: 'အိမ်ထောင်စုနံပါတ်',
+  name: 'အမည်',
+  date_of_birth: 'မွေးသက္ကရာဇ်',
+  gender: 'ကျား/မ',
+  fathers_name: 'အဖေရဲ့အမည်',
+  mothers_name: 'အမေရဲ့အမည်',
+  household_relationship: 'တော်စပ်ပုံ',
+  occupation: 'အလုပ်အကိုင်',
+  previous_id_no: 'ယခင်အမှတ်စဉ်',
+  nationality: 'လူမျိုး',
+  resident_status: 'နေထိုင်ခွင့်အဆင့်',
+  religious: 'ဘာသာ',
+  house_no: 'အိမ်နံပါတ်',
+  ward_village_group: 'ရပ်ကွက်/ရွာ/အုပ်စု',
+  township: 'မြို့နယ်',
+  district: 'ခရိုင်',
+  submission_date: 'ဖြည့်သွင်းရက်စွဲ',
+};
+
+// ============ FILE READING & PROCESSING ============
+
+export const excelToJson = (file) => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array', cellText: true, cellDates: true });
+        const sheetNames = workbook.SheetNames || [];
+        const firstSheet = workbook.Sheets[sheetNames[0]];
+        const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+        resolve({ jsonData, sheetNames });
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read file. Please verify the file is not corrupted.'));
+    reader.readAsArrayBuffer(file);
+  });
+};
+
+export const processData = (rawData, meta = {}) => {
+  if (!rawData || rawData.length < 2) {
+    throw new Error('ဖိုင်ထဲတွင် ဒေတာစာကြောင်းများ မရှိပါ (Excel file is empty or has no data rows)');
+  }
+
+  const headers = rawData[0].map(h => String(h).trim());
+  const rows = rawData.slice(1);
+
+  const matchedKeys = new Set();
+  const unknownHeaders = [];
+  headers.forEach((h) => {
+    if (!h) return;
+    if (ExcelHeaderMap[h]) {
+      matchedKeys.add(ExcelHeaderMap[h]);
+    } else {
+      unknownHeaders.push(h);
+    }
+  });
+
+  const requiredStandardKeys = [
+    'household_no',
+    'name',
+    'date_of_birth',
+    'gender',
+    'household_relationship',
+    'ward_village_group',
+    'township',
+    'district',
+  ];
+  const missingStandardHeaders = requiredStandardKeys.filter(k => !matchedKeys.has(k));
+
+  let currentHouseholdNo = '';
+  let currentWard = '';
+  let currentTownship = '';
+  let currentDistrict = '';
+
+  const errors = [];
+  const warnings = [];
+  const validRows = [];
+  let processedCount = 0;
+
+  rows.forEach((row, index) => {
+    const rowData = {};
+    headers.forEach((header, i) => {
+      const key = ExcelHeaderMap[header];
+      if (key) {
+        rowData[key] = row[i] !== undefined ? String(row[i]).trim() : '';
+      }
+    });
+
+    const rawHn = (rowData.household_no || '').trim();
+    const rawWard = (rowData.ward_village_group || '').trim();
+    const rawTownship = (rowData.township || '').trim();
+    const rawDistrict = (rowData.district || '').trim();
+
+    if (rawHn !== '') currentHouseholdNo = rawHn;
+    else if (index === 0 && rawHn === '') currentHouseholdNo = 'UNKNOWN-1';
+
+    if (rawWard !== '') currentWard = rawWard;
+    if (rawTownship !== '') currentTownship = rawTownship;
+    if (rawDistrict !== '') currentDistrict = rawDistrict;
+
+    const cell = (key) => (rowData[key] || '').trim();
+
+    const parsedRow = {
+      rowNumber: index + 2,
+      household_no: currentHouseholdNo,
+      name: cell('name'),
+      date_of_birth: cell('date_of_birth'),
+      gender: cell('gender'),
+      fathers_name: cell('fathers_name'),
+      mothers_name: cell('mothers_name'),
+      household_relationship: cell('household_relationship'),
+      occupation: cell('occupation'),
+      previous_id_no: cell('previous_id_no'),
+      taang_land_id_no: cell('taang_land_id_no'),
+      nationality: cell('nationality'),
+      resident_status: cell('resident_status'),
+      religious: cell('religious'),
+      house_no: cell('house_no'),
+      ward_village_group: currentWard,
+      township: currentTownship,
+      district: currentDistrict,
+      submission_date: cell('submission_date'),
+      address: `${cell('house_no')}, ${currentWard}, ${currentTownship}, ${currentDistrict}`,
+    };
+
+    const hasAnyValue = Object.values(rowData).some(val => val !== undefined && val !== null && String(val).trim() !== '');
+    if (!hasAnyValue) return;
+
+    processedCount++;
+    const rowNum = index + 2;
+
+    const missingFields = [];
+    if (!parsedRow.name || parsedRow.name.trim() === '') missingFields.push('အမည်');
+    if (!parsedRow.household_no || parsedRow.household_no.trim() === '' || parsedRow.household_no === 'UNKNOWN-1') missingFields.push('အိမ်ထောင်စုနံပါတ်');
+    if (!parsedRow.date_of_birth || parsedRow.date_of_birth.trim() === '') missingFields.push('မွေးသက္ကရာဇ်');
+    if (!parsedRow.ward_village_group || parsedRow.ward_village_group.trim() === '') missingFields.push('ရပ်ကွက်/ရွာ/အုပ်စု');
+    if (!parsedRow.township || parsedRow.township.trim() === '') missingFields.push('မြို့နယ်');
+    if (!parsedRow.district || parsedRow.district.trim() === '') missingFields.push('ခရိုင်');
+    if (!parsedRow.gender || parsedRow.gender.trim() === '') missingFields.push('ကျား/မ');
+    if (!parsedRow.household_relationship || parsedRow.household_relationship.trim() === '') missingFields.push('တော်စပ်ပုံ');
+
+    const spellingIssues = [];
+    let hasCriticalError = false;
+
+    // ── Zawgyi / Non-Unicode font check (strict verification, no auto-conversion) ──
+    const ZAWGYI_CHECK_FIELDS = [
+      { key: 'household_no', label: 'အိမ်ထောင်စုနံပါတ်' },
+      ...MYANMAR_FIELDS,
+      { key: 'previous_id_no', label: 'ယခင်အမှတ်စဉ်' },
+      { key: 'house_no', label: 'အိမ်နံပါတ်' },
+    ];
+    const zawgyiFields = new Set();
+    for (const zf of ZAWGYI_CHECK_FIELDS) {
+      const val = parsedRow[zf.key];
+      if (val && isZawgyi(val)) {
+        zawgyiFields.add(zf.key);
+        spellingIssues.push({
+          field: zf.label,
+          value: val,
+          issue: 'ဇော်ဂျီဖောင့် (Zawgyi) ဖြင့် ရိုက်နှိပ်ထားပါသည် — Pyidaungsu ယူနီကုဒ် (Unicode) ဖြင့်သာ ရိုက်နှိပ်ပါ (Zawgyi detected; Unicode required)',
+        });
+        hasCriticalError = true;
+      }
+    }
+
+    Object.keys(rowData).forEach(key => {
+      if (key !== 'taang_land_id_no' && key !== 'previous_id_no') {
+        if (key === 'occupation' && isAllowedEnglishOccupation(rowData[key])) {
+          return;
+        }
+        const rawVal = rowData[key];
+        if (rawVal && /[a-zA-Z0-9]/.test(rawVal)) {
+          const label = FieldLabels[key] || key;
+          let customMsg = `အင်္ဂလိပ်စာလုံး သို့မဟုတ် အင်္ဂလိပ်ဂဏန်းများ လုံးဝမသုံးရပါ - မြန်မာစာနှင့် မြန်မာဂဏန်းများကိုသာ သုံးရပါမည်။`;
+          if (key === 'date_of_birth') {
+            customMsg = `မွေးသက္ကရာဇ်တွင် အင်္ဂလိပ်ဂဏန်း သို့မဟုတ် အင်္ဂလိပ်စာလုံးများ လုံးဝမသုံးရပါ - မြန်မာဂဏန်းများကိုသာ သုံးရပါမည် (ဥပမာ - ၁၂.၃.၁၉၉၉)`;
+          } else if (key === 'submission_date') {
+            customMsg = `ဖြည့်သွင်းရက်စွဲတွင် အင်္ဂလိပ်ဂဏန်း သို့မဟုတ် အင်္ဂလိပ်စာလုံးများ လုံးဝမသုံးရပါ - မြန်မာဂဏန်းများကိုသာ သုံးရပါမည် (ဥပမာ - ၁၀.၁၀.၂၀၂၆)`;
+          }
+          spellingIssues.push({ field: label, value: rawVal, issue: customMsg });
+          hasCriticalError = true;
+        }
+      }
+    });
+
+    const hnError = validateHouseholdNo(parsedRow.household_no);
+    if (hnError) {
+      spellingIssues.push({ field: 'အိမ်ထောင်စုနံပါတ်', value: parsedRow.household_no, issue: hnError });
+      hasCriticalError = true;
+    }
+
+    for (const field of MYANMAR_FIELDS) {
+      if (zawgyiFields.has(field.key)) continue;
+      const issue = validateMyanmarText(parsedRow[field.key], field.key);
+      if (issue) spellingIssues.push({ field: field.label, value: parsedRow[field.key], issue });
+    }
+
+    const dobError = validateDateOfBirth(parsedRow.date_of_birth);
+    if (dobError) spellingIssues.push({ field: 'မွေးသက္ကရာဇ်', value: parsedRow.date_of_birth, issue: dobError });
+
+    const wardError = validateWardVillageGroup(parsedRow.ward_village_group);
+    if (wardError) spellingIssues.push({ field: 'ရပ်ကွက်/ရွာ/အုပ်စု', value: parsedRow.ward_village_group, issue: wardError });
+
+    if (parsedRow.district && !parsedRow.district.endsWith(' ခရိုင်')) {
+      spellingIssues.push({ field: 'ခရိုင်', value: parsedRow.district, issue: '" ခရိုင်" ဟူသောစကားလုံးဖြင့် အဆုံးသတ်ရမည်။ ဥပမာ — "မန်တုံ ခရိုင်"' });
+    }
+
+    if (parsedRow.township && !parsedRow.township.endsWith(' မြို့နယ်')) {
+      spellingIssues.push({ field: 'မြို့နယ်', value: parsedRow.township, issue: '" မြို့နယ်" ဟူသောစကားလုံးဖြင့် အဆုံးသတ်ရမည်။ ဥပမာ — "နမ္မတူ မြို့နယ်"' });
+    }
+
+    const prevIdError = validatePreviousId(parsedRow.previous_id_no);
+    if (prevIdError) {
+      spellingIssues.push({ field: 'ယခင်အမှတ်စဉ်', value: parsedRow.previous_id_no, issue: prevIdError });
+      hasCriticalError = true;
+    }
+
+    const tlidError = validateTaangLandId(parsedRow.taang_land_id_no);
+    if (tlidError) spellingIssues.push({ field: 'တအာင်းပြည်မြေအမှတ်', value: parsedRow.taang_land_id_no, issue: tlidError });
+
+    if (missingFields.length > 0 || hasCriticalError || spellingIssues.length > 0) {
+      errors.push({ rowNumber: rowNum, data: parsedRow, missingFields, spellingIssues, severity: 'error' });
+    } else {
+      validRows.push(parsedRow);
+    }
+  });
+
+  if (processedCount === 0) {
+    throw new Error('ဒေတာဖြည့်သွင်းထားသော စာကြောင်းများ မတွေ့ရှိပါ (No populated data rows found beneath header row)');
+  }
+
+  return {
+    totalRows: processedCount,
+    errors,
+    warnings,
+    validRows,
+    isValid: errors.length === 0,
+    headerAnalysis: {
+      matchedCount: matchedKeys.size,
+      totalStandardCount: STANDARD_CSV_HEADERS.length,
+      missingStandardHeaders,
+      unknownHeaders,
+    },
+    sheetNames: meta.sheetNames || [],
+  };
+};
+
+// ============ EXPORT HELPERS ============
+
+export const exportCorrectedCSV = (validRows, fileName) => {
+  if (!validRows || validRows.length === 0) return;
+
+  const csvRows = validRows.map(row => [
+    row.household_no,
+    row.name,
+    row.date_of_birth,
+    row.gender,
+    row.fathers_name,
+    row.mothers_name,
+    row.household_relationship,
+    row.occupation,
+    row.previous_id_no,
+    row.taang_land_id_no,
+    row.nationality,
+    row.resident_status,
+    row.religious,
+    row.house_no,
+    row.ward_village_group,
+    row.township,
+    row.district,
+    row.submission_date,
+  ]);
+
+  const csv = Papa.unparse({
+    fields: STANDARD_CSV_HEADERS,
+    data: csvRows,
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  const baseName = (fileName || 'household_data').replace(/\.[^/.]+$/, '');
+  link.download = `corrected_${baseName}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+
+export const exportErrorReport = (checkResults, fileName) => {
+  if (!checkResults || (checkResults.errors.length === 0 && checkResults.warnings.length === 0)) return;
+
+  const wb = XLSX.utils.book_new();
+
+  const summaryData = [
+    ['HDC - အိမ်ထောင်စုဒေတာစစ်ဆေးခြင်း - အမှားအယွင်းအစီရင်ခံစာ'],
+    ['ထုတ်ပြန်သည့်ရက်:', new Date().toLocaleString()],
+    ['မူရင်းဖိုင်:', fileName],
+    [''],
+    ['အနှစ်ချုပ်'],
+    ['စုစုပေါင်းလိုင်းများ:', checkResults.totalRows],
+    ['အမှားများ:', checkResults.errors.length],
+    ['သတိပေးချက်များ:', checkResults.warnings.length],
+    ['မှန်ကန်သောလိုင်းများ:', checkResults.validRows.length],
+  ];
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+  wsSummary['!cols'] = [{ wch: 30 }, { wch: 20 }];
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'အနှစ်ချုပ်');
+
+  if (checkResults.errors.length > 0) {
+    const errorData = [
+      ['အမှားများ (မဖြစ်မနေပြင်ရမည်)'],
+      ['လိုင်းနံပါတ်', 'အမည်', 'မဖြည့်ထားသောအချက်များ', 'မြန်မာစာပြဿနာများ'],
+      ...checkResults.errors.map(err => [
+        err.rowNumber,
+        err.data.name || '(မဖြည့်ထား)',
+        err.missingFields?.join(', ') || '',
+        err.spellingIssues?.map(s => `${s.field}: "${s.value}" (${s.issue})`).join('; ') || ''
+      ])
+    ];
+    const wsErrors = XLSX.utils.aoa_to_sheet(errorData);
+    wsErrors['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 25 }, { wch: 50 }];
+    XLSX.utils.book_append_sheet(wb, wsErrors, 'အမှားများ');
+  }
+
+  if (checkResults.warnings.length > 0) {
+    const warningData = [
+      ['သတိပေးချက်များ (ပြန်လည်စစ်ဆေးရန်)'],
+      ['လိုင်းနံပါတ်', 'အမည်', 'မြန်မာစာပြဿနာများ'],
+      ...checkResults.warnings.map(warn => [
+        warn.rowNumber,
+        warn.data.name || '(မဖြည့်ထား)',
+        warn.spellingIssues.map(s => `${s.field}: "${s.value}" (${s.issue})`).join('; ')
+      ])
+    ];
+    const wsWarnings = XLSX.utils.aoa_to_sheet(warningData);
+    wsWarnings['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 50 }];
+    XLSX.utils.book_append_sheet(wb, wsWarnings, 'သတိပေးချက်များ');
+  }
+
+  const baseName = (fileName || 'household_data').replace(/\.[^/.]+$/, '');
+  XLSX.writeFile(wb, `error_report_${baseName}.xlsx`);
+};
+
+export const downloadSampleTemplate = () => {
+  const wb = XLSX.utils.book_new();
+  const sampleRow = [
+    'ကောင်းတပ်-၁',
+    'မောင်အောင်',
+    '၁၅.၀၆.၁၉၈၅',
+    'ကျား',
+    'ဦးဘ',
+    'ဒေါ်မြ',
+    'ဦးစီး',
+    'လက်ဖက်',
+    '၁၃/နမတ(နိုင်)၀၅၀၉၈၃',
+    'No - 01001412000123456',
+    'တအာင်း',
+    'တအာင်း',
+    'ဗုဒ္ဓဘာသာ',
+    '၁၂',
+    'ကောင်းတပ် ရွာ, ကောင်းတပ် အုပ်စု',
+    'နမ္မတူ မြို့နယ်',
+    'မန်တုံ ခရိုင်',
+    '၁၀.၁၀.၂၀၂၆',
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet([STANDARD_CSV_HEADERS, sampleRow]);
+  ws['!cols'] = STANDARD_CSV_HEADERS.map(h => ({ wch: Math.max(h.length + 4, 18) }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Household_Data');
+  XLSX.writeFile(wb, 'HDC_TPS_Standard_Template.xlsx');
+};
+
+// ============ NOTIFICATION SOUNDS ============
+
+export const playNotificationSound = (isSuccess) => {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+
+    if (isSuccess) {
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      const startTimes = [0, 0.08, 0.16, 0.24];
+      const durations = [0.25, 0.25, 0.25, 0.35];
+
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gainNode = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + startTimes[i]);
+        gainNode.gain.setValueAtTime(0, ctx.currentTime + startTimes[i]);
+        gainNode.gain.linearRampToValueAtTime(0.28, ctx.currentTime + startTimes[i] + 0.02);
+        gainNode.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startTimes[i] + durations[i]);
+        osc.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        osc.start(ctx.currentTime + startTimes[i]);
+        osc.stop(ctx.currentTime + startTimes[i] + durations[i]);
+      });
+    } else {
+      const notes = [293.66, 261.63];
+      const startTimes = [0, 0.18];
+      const durations = [0.16, 0.3];
+
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gainNode = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + startTimes[i]);
+        gainNode.gain.setValueAtTime(0, ctx.currentTime + startTimes[i]);
+        gainNode.gain.linearRampToValueAtTime(0.32, ctx.currentTime + startTimes[i] + 0.015);
+        gainNode.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startTimes[i] + durations[i]);
+        osc.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        osc.start(ctx.currentTime + startTimes[i]);
+        osc.stop(ctx.currentTime + startTimes[i] + durations[i]);
+      });
+    }
+  } catch (err) {
+    console.warn('Audio playback failed:', err);
+  }
+};

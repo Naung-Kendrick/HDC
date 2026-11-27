@@ -1,0 +1,187 @@
+export const FILE_REQUIREMENTS = [
+  {
+    mm: 'Excel Sheet တစ်ခုတည်းသာ ပါဝင်ရမည်',
+    en: 'Must only contain one Excel sheet',
+  },
+  {
+    mm: 'ရပ်ကွက် / ရွာ / အုပ်စု တစ်ခုလျှင် ဖိုင်တစ်ဖိုင်စီသာ ခွဲတင်ရမည်',
+    en: 'One file per ward, village, or group',
+  },
+  {
+    mm: 'ဖိုင်တင်သွင်းခြင်းမပြုမီ error အားလုံးကို ရှင်းလင်းထားရမည်ဖြစ်ပြီး မပြည့်စုံသော (သို့) မပြီးပြတ်သေးသော ဒေတာများကို ချန်မထားရပါ',
+    en: 'Clear all errors and do not leave incomplete or unfinished rows',
+  },
+  {
+    mm: 'ဒေတာ၏ ပထမဆုံးစာတန်း (First row) တွင် အိမ်ထောင်စုနံပါတ် (ဥပမာ - ကောင်းတပ်-၁) မဖြစ်မနေ ပါရှိရမည်',
+    en: 'First data row must contain Household No. (e.g., ကောင်းတပ်-၁)',
+  },
+];
+
+export const DO_RULES = [
+  {
+    mm: 'ယူနီကုဒ် မြန်မာဖောင့် (Pyidaungsu) အသုံးပြုရန်',
+    en: 'Use Unicode Myanmar font (Pyidaungsu)',
+  },
+  {
+    mm: 'လိုအပ်သော အချက်အလက်ကွက်လပ်များအားလုံး ဖြည့်စွက်ရန်',
+    en: 'Fill all required fields completely',
+  },
+  {
+    mm: 'စာမတင်မီ စာလုံးပေါင်းသတ်ပုံကို စစ်ဆေးရန်',
+    en: 'Check Myanmar spelling before upload',
+  },
+  {
+    mm: 'မွေးသက္ကရာဇ်ကို မြန်မာဂဏန်းနှင့် အစက် (.) ဖြင့် ရက်.လ.ခုနှစ် (ဥပမာ - ၁၅.၀၆.၁၉၈၅) ပုံစံသုံးရန်',
+    en: 'Use dot-separated dd.mm.yyyy in Myanmar digits (e.g., ၁၅.၀၆.၁၉၈၅)',
+  },
+  {
+    mm: 'အိမ်ထောင်စုစာရင်း နံပါတ်များကို မှန်ကန်မှု ရှိ၊ မရှိ စစ်ဆေးရန်',
+    en: 'Verify household numbers (e.g., ကောင်းတပ်-၁)',
+  },
+  {
+    mm: "Ta'ang Land ID နံပါတ်ကို English နံပါတ်ဖြင့် ဖြည့်သွင်းရာတွင် ( No - 01001412000123456 ) အတိုင်း ရိုက်သွင်းရန်",
+    en: 'Enter Ta\'ang Land ID in English digits with "No - " prefix',
+  },
+  {
+    mm: 'ရပ်ကွက် ၊ ရွာ နှင့် အုပ်စု အကွက်များနောက်တွင် "ရပ်ကွက်" ၊ "ရွာ" ၊ "အုပ်စု" မဖြစ်မနေ ထည့်ပေးရန်',
+    en: 'Always append "ရပ်ကွက်", "ရွာ", or "အုပ်စု" after the name with a space',
+  },
+  {
+    mm: 'မြို့နယ် နှင့် ခရိုင် နောက်တွင် "မြို့နယ်" ၊ "ခရိုင်" မဖြစ်မနေ ထည့်ပေးရန် (ဥပမာ - နမ္မတူ မြို့နယ် ၊ မန်တုံ ခရိုင်)',
+    en: 'Always append "မြို့နယ်" and "ခရိုင်" to Township and District',
+  },
+];
+
+export const DONT_RULES = [
+  {
+    mm: 'သတ်မှတ်ထားသော ရွာ၊ ရပ်ကွက်၊ အုပ်စု စသည့် အသုံးအနှုန်းမှလွဲ၍ အခြားစကားလုံးများ လုံးဝမသုံးရ',
+    en: 'Use only standard "ရွာ", "ရပ်ကွက်", "အုပ်စု" terminology',
+  },
+  {
+    mm: 'ရွာ ကို "ကျေးရွာ" ဟု မရေးရ၊ အုပ်စု ကို "ကျေးရွာအုပ်စု / ရွာအုပ်စု" ဟု မရေးရ၊ ရပ်ကွက် ကို "ရပ်ကွပ် / ရက်ကွက်" ဟု မှားမရေးရ',
+    en: 'Never write "ကျေးရွာ", "ကျေးရွာအုပ်စု", or misspell "ရပ်ကွက်"',
+  },
+  {
+    mm: 'ရွာ နှင့် အုပ်စု ရေးပါက ကြားတွင် ကော်မာ (,) မှတစ်ပါး အခြားသင်္ကေတများ လုံးဝမသုံးရ',
+    en: 'Use only an English comma (,) between Village and Group',
+  },
+  {
+    mm: 'Nationality၊ Resident၊ Religious ကွက်များကို အတိုကောက်များ (တအ ×၊ ကရ ×၊ ခရယ ×) ဖြင့် မဖြည့်ရ (တအာင်း ✓၊ ကရင် ✓၊ ခရစ်ယာန် ✓)',
+    en: 'No abbreviations for Nationality, Resident Status, or Religion',
+  },
+  {
+    mm: 'မွေးသက္ကရာဇ်တွင် အစက် (.) အစား (-), (,), (/) များ မသုံးရ',
+    en: 'Use only dots (.) as separators in Date of Birth',
+  },
+  {
+    mm: 'လိုအပ်သော အချက်အလက်ကွက်လပ်များကို ဗလာ (အလွတ်) မထားရ',
+    en: 'Do not leave required fields empty',
+  },
+  {
+    mm: 'ဇော်ဂျီနှင့် ယူနီကုဒ် ဖောင့်များကို ရောနှောမသုံးရ',
+    en: 'Do not mix Zawgyi and Unicode fonts',
+  },
+  {
+    mm: 'Excel တွင် ကွက်လပ် (Cells) များကို ပေါင်းစပ်ခြင်း (Merge cells) မပြုရ',
+    en: 'Do not merge cells in Excel',
+  },
+  {
+    mm: 'ဒေတာအချက်အလက်များကို ထပ်ခါတလဲလဲ (နှစ်ခါ) မထည့်ရ',
+    en: 'Do not enter duplicate entries',
+  },
+];
+
+export const FIELD_CHECKLIST = [
+  { mm: 'အိမ်ထောင်စုနံပါတ်', en: 'Household No.', level: 'required', example: 'ကောင်းတပ်-၁' },
+  { mm: 'အမည်', en: 'Name', level: 'required', example: 'မောင်အောင်' },
+  { mm: 'မွေးသက္ကရာဇ်', en: 'Date of birth', level: 'required', example: '၁၅.၀၆.၁၉၈၅' },
+  { mm: 'ကျား/မ', en: 'Gender', level: 'required', example: 'ကျား / မ' },
+  { mm: 'တော်စပ်ပုံ', en: 'Household Relationship', level: 'required', example: 'ဦးစီး / ဇနီး / သား' },
+  { mm: 'ရပ်ကွက် / ကျေးရွာအုပ်စု / ကျေးရွာ', en: 'Ward / Village / Group', level: 'required', example: 'ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု' },
+  { mm: 'မြို့နယ်', en: 'Township', level: 'required', example: 'နမ္မတူ မြို့နယ်' },
+  { mm: 'ခရိုင်', en: 'District', level: 'required', example: 'မန်တုံ ခရိုင်' },
+  { mm: 'ယခင်အမှတ်စဉ် (ရှိပါက)', en: 'Previous ID No.', level: 'conditional', example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃ သို့မဟုတ် MNTN-၀၀၁၂၇၄' },
+  { mm: "Ta'ang Land ID Number (ကတ်ရှိသူများသာ)", en: "Ta'ang Land ID No.", level: 'conditional', example: 'No - 01001412000123456' },
+];
+
+export const TPS_STANDARD_GROUPS = [
+  {
+    id: 'ids',
+    titleMm: '၁။ Ta\'ang Land ID နှင့် အင်္ဂလိပ်နံပါတ် စည်းမျဉ်းများ',
+    titleEn: 'Ta\'ang Land ID & English Digit Rules',
+    items: [
+      { num: 1, text: "Ta'ang Land ID (တအာင်းပြည် သက်သေခံ ကဒ်ပြား) များကို English နံပါတ် ဖြင့်သာ ဖြည့်သွင်းရမည်။" },
+      { num: 2, text: "Ta'ang Land ID နံပါတ်ကို English နံပါတ်ဖြင့် ဖြည့်သွင်းရာတွင် ( No - 01001412000123456 ) ပုံစံ အတိုင်း ရိုက်သွင်းရပါမည်။" },
+      { num: 3, text: 'No နှင့် - ကြား ၊ - နှင့် English ဂဏန်း ကြားတို့တွင် Space bar (ခေါ်) တစ်ကွက်ကျ ရမည်။' },
+      { num: 4, text: "Ta'ang Land ID (တအာင်းပြည် သက်သေခံ ကဒ်ပြား) ကို English နံပါတ် သုံးခြင်းမှ လွဲ၍ အားလုံးကို မြန်မာ လိုသာ ရိုက်နှိပ်ဖြည့်သွင်းရမည်။" },
+      { num: 5, text: "Ta'ang Land ID ကဒ် မပြုလုပ်ရသေးသော နေရာတွင် ID Card နံပါတ်ကို ဘာမှမထည့်ထားပဲ ၊ အလွတ်ထားရမည်။ (ဥပမာ - မြို့နယ် ခရိုင်ကုဒ်သာ ရိုက်ထည့်ထားမိခြင်း No-01001 ❌)" },
+    ],
+  },
+  {
+    id: 'font',
+    titleMm: '၂။ ယူနီကုဒ် နှင့် ဖောင့်စည်းမျဉ်းများ',
+    titleEn: 'Unicode & Myanmar Font Rules',
+    items: [
+      { num: 6, text: 'မြန်မာ လို ရိုက်ရာတွင် (Pyidaungsu Font) Unicode ဖြစ်သည့် Font များဖြင့်သာ ရိုက်နှိပ်ရမည်။' },
+      { num: 7, text: 'Zawgyi code (ဇော်ဂျီဖောင့်) ဖြင့် လုံးဝ လုံးဝ မရိုက်နှိပ်ရ။' },
+      { num: 8, text: 'Zawgyi code နှင့် Unicode များကိုလဲ ရောနှော ရိုက်နှိပ်ခြင်း မပြုလုပ်ရ။' },
+    ],
+  },
+  {
+    id: 'household_dates',
+    titleMm: '၃။ အိမ်ထောင်စုနံပါတ် နှင့် ရက်စွဲစည်းမျဉ်းများ',
+    titleEn: 'Household No. & Date Format Rules',
+    items: [
+      { num: 9, text: 'ပထမဆုံး အကွက်ဖြစ်သည့် Household No. အကွက်တွင် ရပ်ကွက်(သို့)ရွာ နှင့် အိမ်ထောင်စု အမှတ်စဉ် (ဥပမာ ကောင်းတပ်-၁) ရိုက်နှိပ်ရာတွင် ကောင်းတပ် နှင့် - ကြား ၊ - နှင့် ၁ ကြားတွင် Space bar လုံးဝမခြား ရပါ။' },
+      { num: 10, text: 'အိမ်ထောင်စု နှင့် အမှတ်စဉ်ကို Space bar ခြားပြီး ရိုက်နှိပ်ပြီးသော အဖွဲ့များမှ စာရင်းများလဲ အသုံးပြုလို့ရပါသည်။' },
+      { num: 11, text: 'မွေးသက္ကရာဇ် (Date of birth) နှင့် ဖြည့်သွင်းရက်စွဲ (Submission Date) တို့၏ Standard Format (စံနှုန်း) မှာ ရက် ၊ လ ၊ ခုနှစ် ဖြစ်ပါသည်။ (၁.၃.၁၉၉၉)' },
+      { num: 12, text: 'မွေးသက္ကရာဇ် ရက်၊လ မသိသူများ ၊ မရှိသူများ ကို ခန့်မှန်းပြီး မဖြစ်မနေ ထည့်ပေးပါရန်။' },
+      { num: 13, text: 'မွေးသက္ကရာဇ် (Date of birth) ရိုက်ရာတွင် တစ်ခုနှင့် တစ်ခု ကြားကို ( . ) သာ သုံးရပါမည် (ဥပမာ - ၁.၃.၁၉၉၉) ၊ (-) နှင့် (,) (/) အခြားသော သင်္ကေတ များ လုံးဝမသုံးရ။' },
+    ],
+  },
+  {
+    id: 'nationality',
+    titleMm: '၄။ လူမျိုး၊ နေထိုင်ခွင့် နှင့် ဘာသာ စည်းမျဉ်းများ',
+    titleEn: 'Nationality, Resident Status & Religion Rules',
+    items: [
+      { num: 14, text: 'အခြားသော အကွက်များဖြစ်သည့် Nationality ၊ Resident ၊ Religious အကွက်များကို အတိုကောက်ဖြင့် လုံးဝ မဖြည့်သွင်းရ (ဥပမာ - တအ × (တအာင်း ✓), ကရ × (ကရင် ✓), ခရယ × (ခရစ်ယာန် ✓))။' },
+      { num: 15, text: 'ကပြား လူမျိုး ဖြစ်ပါက သင်္ကေတကို + သုံးရမည်။ (ဥပမာ တအာင်း+ရှမ်း) အခြား သင်္ကေတ များ (- / : =) လုံးဝ လုံးဝ မသုံးရ။' },
+    ],
+  },
+  {
+    id: 'locations',
+    titleMm: '၅။ ရပ်ကွက် / ရွာ / အုပ်စု / မြို့နယ် / ခရိုင် စည်းမျဉ်းများ',
+    titleEn: 'Location Naming & Suffix Rules',
+    items: [
+      { num: 16, text: 'Ward (ရပ်ကွက်) / Village (ရွာ) / Group (အုပ်စု) ဆိုသည့်အတိုင်း အရှေ့မှ အနောက် အစဉ်လိုက် သက်ဆိုင်ရာ ခေါင်းစဉ်အတိုင်း ဖြည့်သွင်းပေးရပါမည်။ (ဥပမာ - ကောင်းသာ ရွာ , အေးချမ်းသာယာ အုပ်စု)' },
+      { num: 17, text: 'ရွာ နဲ့ အုပ်စု ရေးမည်ဆိုပါက ရွာ နှင့် အုပ်စု ကြားတွင် ကော်မာ (,) ခြား ပေးရမည်။ (အခြား သင်္ကေတ များမသုံးရ)' },
+      { num: 18, text: 'ရပ်ကွက် ၊ ရွာ နှင့် အုပ်စု အကွက်များဖြည့်သွင်းရာတွင် (အောင်မေတ္တာ ရပ်ကွက် ၊ အောင်ချမ်းသာ ရွာ ၊ အောင်မင်္ဂလာ အုပ်စု) ဆိုသော နောက်တွင် ရပ်ကွက် ၊ ရွာ နှင့် အုပ်စု မဖြစ်မနေ ထည့်ပေးရမည်။' },
+      { num: 19, text: 'ရွာ ကို ကျေးရွာ ဟု လုံးဝ မရေးရ ၊ အုပ်စု ကို ကျေးရွာအုပ်စု၊ ရွာအုပ်စု ဟု လုံးဝ မရေးရ ၊ ရပ်ကွက် ကို ရပ်ကွပ်/ရက်ကွက် ဟု စာလုံးပေါင်း လုံးဝ မမှားရ။' },
+      { num: 20, text: 'သတ်မှတ်ထားသော ရွာ ၊ ရပ်ကွက် ၊ အုပ်စု စသည့် အသုံးအနှုန်းသာ သုံးရပါမည်။ (မိမိဆန္ဒအလျောက် အခြားအသုံးအနှုန်းများအား လုံးဝ အသုံးမပြုရ)' },
+      { num: 21, text: 'အောင်မေတ္တာ ရပ်ကွက် ၊ အောင်ချမ်းသာ ရွာ ၊ အောင်မင်္ဂလာ အုပ်စု စသည်ဖြင့် အမည် နှင့် (ရပ်ကွက် ၊ ရွာ ၊ အုပ်စု) ကြားတွင် Space bar (ခေါ်) တစ်ကွက် ခြားပေးရမည်။' },
+      { num: 22, text: 'ရပ်ကွက် ဆိုပါက (ဥပမာ အောင်မင်္ဂလာ ရပ်ကွက်) ဟု သာ ရေးရမည်။ ရွာ နှင့် အုပ်စု ဆိုပါက ရွာကို အရင်ရေးရမည် (ဥပမာ ကုန်းဆာ ရွာ , ကုန်းဆာ အုပ်စု)' },
+      { num: 23, text: 'မြို့နယ် နှင့် ခရိုင် နောက်တွင်လဲ နမ္မတူ မြို့နယ် ၊ မန်တုံ ခရိုင် (မြို့နယ် နှင့် ခရိုင်) ကို မဖြစ်မနေ ထည့်ပေးရမည်။' },
+    ],
+  },
+];
+
+export const EXPECTED_COLUMNS_SPEC = [
+  { header: 'Household No.', mm: 'အိမ်ထောင်စုနံပါတ်', required: true, example: 'ကောင်းတပ်-၁' },
+  { header: 'Name', mm: 'အမည်', required: true, example: 'မောင်အောင်' },
+  { header: 'Date of birth', mm: 'မွေးသက္ကရာဇ်', required: true, example: '၁၅.၀၆.၁၉၈၅' },
+  { header: 'Gender', mm: 'ကျား/မ', required: true, example: 'ကျား / မ' },
+  { header: "Father's Name", mm: 'အဖေရဲ့အမည်', required: false, example: 'ဦးဘ' },
+  { header: "Mother's Name", mm: 'အမေရဲ့အမည်', required: false, example: 'ဒေါ်မြ' },
+  { header: 'Household Relationship', mm: 'တော်စပ်ပုံ', required: true, example: 'ဦးစီး / ဇနီး / သား' },
+  { header: 'Occupation', mm: 'အလုပ်အကိုင်', required: false, example: 'လက်ဖက်' },
+  { header: 'Previous ID No.', mm: 'ယခင်အမှတ်စဉ်', required: false, example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃' },
+  { header: "Ta'ang Land ID No.", mm: 'တအာင်းပြည်မြေအမှတ်', required: false, example: 'No - 01001412000123456' },
+  { header: 'Nationality', mm: 'လူမျိုး', required: false, example: 'တအာင်း (သို့) ဝ+တအာင်း' },
+  { header: 'Resident Status', mm: 'နေထိုင်ခွင့်အဆင့်', required: false, example: 'တအာင်း' },
+  { header: 'Religious', mm: 'ဘာသာ', required: false, example: 'ဗုဒ္ဓဘာသာ' },
+  { header: 'House NO.', mm: 'အိမ်နံပါတ်', required: false, example: '၁၂' },
+  { header: 'Ward / Village / Group', mm: 'ရပ်ကွက်/ရွာ/အုပ်စု', required: true, example: 'ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု' },
+  { header: 'Township', mm: 'မြို့နယ်', required: true, example: 'နမ္မတူ မြို့နယ်' },
+  { header: 'District', mm: 'ခရိုင်', required: true, example: 'မန်တုံ ခရိုင်' },
+  { header: 'Submission Date', mm: 'ဖြည့်သွင်းရက်စွဲ', required: false, example: '၁၀.၁၀.၂၀၂၆' },
+];
