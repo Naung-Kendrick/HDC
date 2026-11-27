@@ -92,7 +92,7 @@ export const DONT_RULES = [
 ];
 
 export const FIELD_CHECKLIST = [
-  { mm: 'အိမ်ထောင်စုနံပါတ်', en: 'Household No.', level: 'required', example: 'ကောင်းတပ်-၁' },
+  { mm: 'အိမ်ထောင်စုနံပါတ်', en: 'Household No.', level: 'required', example: 'ကောင်းတပ်-၁ / မိုင်းဘော်(၁)-၁' },
   { mm: 'အမည်', en: 'Name', level: 'required', example: 'မောင်အောင်' },
   { mm: 'မွေးသက္ကရာဇ်', en: 'Date of birth', level: 'required', example: '၁၅.၀၆.၁၉၈၅' },
   { mm: 'ကျား/မ', en: 'Gender', level: 'required', example: 'ကျား / မ' },
@@ -100,7 +100,7 @@ export const FIELD_CHECKLIST = [
   { mm: 'ရပ်ကွက် / ကျေးရွာအုပ်စု / ကျေးရွာ', en: 'Ward / Village / Group', level: 'required', example: 'ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု' },
   { mm: 'မြို့နယ်', en: 'Township', level: 'required', example: 'နမ္မတူ မြို့နယ်' },
   { mm: 'ခရိုင်', en: 'District', level: 'required', example: 'မန်တုံ ခရိုင်' },
-  { mm: 'ယခင်အမှတ်စဉ် (ရှိပါက)', en: 'Previous ID No.', level: 'conditional', example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃ သို့မဟုတ် MNTN-၀၀၁၂၇၄' },
+  { mm: 'ယခင်အမှတ်စဉ် (ရှိပါက)', en: 'Previous ID No.', level: 'conditional', example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃ / NTU-127191 / MNTN-၀၀၁၂၇၄' },
   { mm: "Ta'ang Land ID Number (ကတ်ရှိသူများသာ)", en: "Ta'ang Land ID No.", level: 'conditional', example: 'No - 01001412000123456' },
 ];
 
@@ -132,7 +132,7 @@ export const TPS_STANDARD_GROUPS = [
     titleMm: '၃။ အိမ်ထောင်စုနံပါတ် နှင့် ရက်စွဲစည်းမျဉ်းများ',
     titleEn: 'Household No. & Date Format Rules',
     items: [
-      { num: 9, text: 'ပထမဆုံး အကွက်ဖြစ်သည့် Household No. အကွက်တွင် ရပ်ကွက်(သို့)ရွာ နှင့် အိမ်ထောင်စု အမှတ်စဉ် (ဥပမာ ကောင်းတပ်-၁) ရိုက်နှိပ်ရာတွင် ကောင်းတပ် နှင့် - ကြား ၊ - နှင့် ၁ ကြားတွင် Space bar လုံးဝမခြား ရပါ။' },
+      { num: 9, text: 'ပထမဆုံး အကွက်ဖြစ်သည့် Household No. အကွက်တွင် ရပ်ကွက်(သို့)ရွာ နှင့် အိမ်ထောင်စု အမှတ်စဉ် (ဥပမာ ကောင်းတပ်-၁) ရိုက်နှိပ်ရာတွင် ကောင်းတပ် နှင့် - ကြား ၊ - နှင့် ၁ ကြားတွင် Space bar လုံးဝမခြား ရပါ။ (သီးခြားနာမည်မရှိဘဲ နံပါတ်တပ် ရပ်ကွက်ဖြစ်ပါက "ရပ်ကွက်-၁" အစား "မိုင်းဘော်(၁)-၁" ပုံစံဖြင့် ရေးရမည်)' },
       { num: 10, text: 'အိမ်ထောင်စု နှင့် အမှတ်စဉ်ကို Space bar ခြားပြီး ရိုက်နှိပ်ပြီးသော အဖွဲ့များမှ စာရင်းများလဲ အသုံးပြုလို့ရပါသည်။' },
       { num: 11, text: 'မွေးသက္ကရာဇ် (Date of birth) နှင့် ဖြည့်သွင်းရက်စွဲ (Submission Date) တို့၏ Standard Format (စံနှုန်း) မှာ ရက် ၊ လ ၊ ခုနှစ် ဖြစ်ပါသည်။ (၁.၃.၁၉၉၉)' },
       { num: 12, text: 'မွေးသက္ကရာဇ် ရက်၊လ မသိသူများ ၊ မရှိသူများ ကို ခန့်မှန်းပြီး မဖြစ်မနေ ထည့်ပေးပါရန်။' },
@@ -145,7 +145,7 @@ export const TPS_STANDARD_GROUPS = [
     titleEn: 'Nationality, Resident Status & Religion Rules',
     items: [
       { num: 14, text: 'အခြားသော အကွက်များဖြစ်သည့် Nationality ၊ Resident ၊ Religious အကွက်များကို အတိုကောက်ဖြင့် လုံးဝ မဖြည့်သွင်းရ (ဥပမာ - တအ × (တအာင်း ✓), ကရ × (ကရင် ✓), ခရယ × (ခရစ်ယာန် ✓))။' },
-      { num: 15, text: 'ကပြား လူမျိုး ဖြစ်ပါက သင်္ကေတကို + သုံးရမည်။ (ဥပမာ တအာင်း+ရှမ်း) အခြား သင်္ကေတ များ (- / : =) လုံးဝ လုံးဝ မသုံးရ။' },
+      { num: 15, text: 'Nationality / Resident အကွက်များတွင် "+" နှင့် အခြား သင်္ကေတများ (- / : =) လုံးဝ မသုံးရ — လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းရမည်။ (ဥပမာ - တအာင်း ✓၊ တအာင်း+ကချင် ×)' },
     ],
   },
   {
@@ -166,7 +166,7 @@ export const TPS_STANDARD_GROUPS = [
 ];
 
 export const EXPECTED_COLUMNS_SPEC = [
-  { header: 'Household No.', mm: 'အိမ်ထောင်စုနံပါတ်', required: true, example: 'ကောင်းတပ်-၁' },
+  { header: 'Household No.', mm: 'အိမ်ထောင်စုနံပါတ်', required: true, example: 'ကောင်းတပ်-၁ / မိုင်းဘော်(၁)-၁' },
   { header: 'Name', mm: 'အမည်', required: true, example: 'မောင်အောင်' },
   { header: 'Date of birth', mm: 'မွေးသက္ကရာဇ်', required: true, example: '၁၅.၀၆.၁၉၈၅' },
   { header: 'Gender', mm: 'ကျား/မ', required: true, example: 'ကျား / မ' },
@@ -174,12 +174,12 @@ export const EXPECTED_COLUMNS_SPEC = [
   { header: "Mother's Name", mm: 'အမေရဲ့အမည်', required: false, example: 'ဒေါ်မြ' },
   { header: 'Household Relationship', mm: 'တော်စပ်ပုံ', required: true, example: 'ဦးစီး / ဇနီး / သား' },
   { header: 'Occupation', mm: 'အလုပ်အကိုင်', required: false, example: 'လက်ဖက်' },
-  { header: 'Previous ID No.', mm: 'ယခင်အမှတ်စဉ်', required: false, example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃' },
+  { header: 'Previous ID No.', mm: 'ယခင်အမှတ်စဉ်', required: false, example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃ / NTU-127191' },
   { header: "Ta'ang Land ID No.", mm: 'တအာင်းပြည်မြေအမှတ်', required: false, example: 'No - 01001412000123456' },
-  { header: 'Nationality', mm: 'လူမျိုး', required: false, example: 'တအာင်း (သို့) ဝ+တအာင်း' },
+  { header: 'Nationality', mm: 'လူမျိုး', required: false, example: 'တအာင်း' },
   { header: 'Resident Status', mm: 'နေထိုင်ခွင့်အဆင့်', required: false, example: 'တအာင်း' },
   { header: 'Religious', mm: 'ဘာသာ', required: false, example: 'ဗုဒ္ဓဘာသာ' },
-  { header: 'House NO.', mm: 'အိမ်နံပါတ်', required: false, example: '၁၂' },
+  { header: 'House NO.', mm: 'အိမ်နံပါတ်', required: false, example: '၁၂ / 12 (Myanmar or English)' },
   { header: 'Ward / Village / Group', mm: 'ရပ်ကွက်/ရွာ/အုပ်စု', required: true, example: 'ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု' },
   { header: 'Township', mm: 'မြို့နယ်', required: true, example: 'နမ္မတူ မြို့နယ်' },
   { header: 'District', mm: 'ခရိုင်', required: true, example: 'မန်တုံ ခရိုင်' },

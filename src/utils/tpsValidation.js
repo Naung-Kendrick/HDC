@@ -217,7 +217,8 @@ export const validateDateOfBirth = (text) => {
   if (year < 1900 || year > currentYear) return `မွေးသက္ကရာဇ် "${text}" တွင် ခုနှစ်အမှားဖြစ်နေသည် (Year must be 1900-${currentYear})`;
   const dt = new Date(year, month - 1, day);
   if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
-    return `မွေးသက္ကရာဇ် "${text}" သည် ပြက္ခဒိန်အရ မှန်ကန်သောရက်စွဲမဟုတ်ပါ (Not a real calendar date)`;
+    const maxDays = new Date(year, month, 0).getDate();
+    return `မွေးသက္ကရာဇ် "${text}" မှားနေပါသည် — ${arabicToMyanmarDigits(year)} ခုနှစ် ${arabicToMyanmarDigits(month)} လပိုင်းတွင် ရက်ပေါင်း ${arabicToMyanmarDigits(maxDays)} ရက်သာရှိပါသည် (${month}/${year} only has ${maxDays} days)`;
   }
   return null;
 };
@@ -230,7 +231,8 @@ export const DICTS = {
   nationalities: [
     'တအာင်း', 'ဗမာ', 'ရှမ်း', 'ကချင်', 'ကရင်', 'ချင်း', 'မွန်', 'ရခိုင်',
     'ဝ', 'ပအိုဝ်း', 'ဓနု', 'ကိုးကန့်', 'လားဟူ', 'လီဆူ', 'အင်းသား', 'ကယား',
-    'တရုတ်', 'ကုလား', 'ပြည်နယ်ခြားသား'
+    'တရုတ်', 'ကုလား', 'ပြည်နယ်ခြားသား',
+    'မုန်းဝန်း', 'မုန်းဝန်း (ဗမာ)', 'မုန်းဝန်း(ဗမာ)', 'ခိုလုံလီဆူ', 'ခိုလုံလီရှော'
   ],
   relationships: [
     'ဦးစီး', 'အိမ်ထောင်ဦးစီး', 'ဇနီး', 'ခင်ပွန်း', 'ခင်ပွန်းသည်', 'ဇနီးမယား',
@@ -269,6 +271,49 @@ const getLevenshteinDistance = (a, b) => {
     }
   }
   return tmp[a.length][b.length];
+};
+
+const NATIONALITY_ALIASES = {
+  'လီရှော': 'ခိုလုံလီရှော',
+  'ပလောင်': 'တအာင်း',
+  'တအ': 'တအာင်း',
+  'သျှမ်း': 'ရှမ်း',
+  'မြန်မာ': 'ဗမာ',
+  'ကရ': 'ကရင်',
+};
+
+const getNearestNationality = (word) => {
+  if (!word) return null;
+  if (NATIONALITY_ALIASES[word]) return NATIONALITY_ALIASES[word];
+
+  const wordSyllables = segmentSyllables(word);
+  let bestScore = Infinity;
+  let bestMatch = null;
+
+  for (const entry of DICTS.nationalities) {
+    const dist = getLevenshteinDistance(word, entry);
+    const maxLen = Math.max(word.length, entry.length);
+    const entrySyllables = segmentSyllables(entry);
+    const sameFirstSyllable =
+      wordSyllables.length > 0 &&
+      entrySyllables.length > 0 &&
+      wordSyllables[0] === entrySyllables[0];
+    const isPrefix = entry.startsWith(word) || word.startsWith(entry);
+
+    // Lower score = closer match; reward shared prefix or first syllable
+    const effectiveScore = dist - (isPrefix ? 2 : 0) - (sameFirstSyllable ? 1.5 : 0);
+    const isReasonableMatch =
+      isPrefix ||
+      sameFirstSyllable ||
+      dist <= Math.max(2, Math.floor(maxLen * 0.55));
+
+    if (isReasonableMatch && effectiveScore < bestScore) {
+      bestScore = effectiveScore;
+      bestMatch = entry;
+    }
+  }
+
+  return bestMatch;
 };
 
 const getSpellingSuggestion = (word, dict) => {
@@ -391,19 +436,14 @@ export const validateMyanmarText = (text, fieldKey = null) => {
         if (sugg) issues.push(`Did you mean "${sugg}"?`);
       }
     } else if (fieldKey === 'nationality' || fieldKey === 'resident_status') {
-      if (str.startsWith('+') || str.endsWith('+') || str.includes('++')) {
-        issues.push('လူမျိုးပေါင်းစပ်မှု ပုံစံမမှန်ပါ (ဥပမာ - ဝ+တအာင်း)');
-      } else {
-        const parts = str.split('+').map(p => p.trim()).filter(Boolean);
-        for (const part of parts) {
-          if (!DICTS.nationalities.some(r => r === part)) {
-            const sugg = getSpellingSuggestion(part, DICTS.nationalities);
-            if (sugg) {
-              issues.push(`လူမျိုး "${part}" အတွက် "${sugg}" ကို ဆိုလိုပါသလား? (Did you mean "${sugg}"?)`);
-            } else {
-              issues.push(`လူမျိုး "${part}" သည် သတ်မှတ်ထားသော လူမျိုးစာရင်းတွင် မပါဝင်ပါ (Invalid nationality: "${part}")`);
-            }
-          }
+      if (/[+\-/:=]/.test(str)) {
+        issues.push('လူမျိုးအကွက်တွင် "+" သို့မဟုတ် ပေါင်းစပ်သင်္ကေတများ မသုံးရပါ — လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းပါ (Single nationality only; "+" is not allowed)');
+      } else if (!DICTS.nationalities.some(r => r === str)) {
+        const sugg = getNearestNationality(str);
+        if (sugg) {
+          issues.push(`လူမျိုး "${str}" သည် စံစာရင်းတွင် မပါဝင်ပါ — အနီးစပ်ဆုံး "${sugg}" ကို ဆိုလိုပါသလား? (Did you mean "${sugg}"?)`);
+        } else {
+          issues.push(`လူမျိုး "${str}" သည် သတ်မှတ်ထားသော လူမျိုးစာရင်း (${DICTS.nationalities.join('၊ ')}) တွင် မပါဝင်ပါ (Invalid nationality: "${str}")`);
         }
       }
     }
@@ -475,11 +515,11 @@ export const validateHouseholdNo = (value) => {
   if (/[/.,၊]/.test(str)) return 'ခွဲပြားခြင်း အမှတ်များဖြစ်သော /, ., နှင့် , များကို မသုံးရပါ - ဟိုင်ဖင် (-) သာသုံးပါ';
 
   if (/ရပ်ကွက်|ရွာ|အုပ်စု/.test(str)) {
-    return 'ရပ်ကွက်၊ ရွာ၊ အုပ်စု ဟူသော စကားလုံးများ မပါဝင်ရပါ (ဥပမာ - "ဟိုခိုရပ်ကွက်-၂" အစား "ဟိုခို-၂" ဟုသာ ရေးရမည်)';
+    return 'ရပ်ကွက်၊ ရွာ၊ အုပ်စု ဟူသော စကားလုံးများ မပါဝင်ရပါ — ဥပမာ "ဟိုခိုရပ်ကွက်-၂" အစား "ဟိုခို-၂" ဟုရေးပါ။ နံပါတ်တပ် ရပ်ကွက်ဖြစ်ပါက "ရပ်ကွက်-၁" အစား "မိုင်းဘော်(၁)-၁" ကဲ့သို့ မြို့/ရပ်ကွက်အမှတ်(နံပါတ်)-အိမ်ထောင်စုနံပါတ် ပုံစံဖြင့် ရေးရမည်';
   }
 
-  const hhNoRegex = /^[a-zA-Z\u1000-\u109F\s]+(?:\s*[-–—]\s*)[0-9၀-၉]+$/;
-  if (!hhNoRegex.test(str)) return 'ပုံစံမမှန်ပါ - "အမည်-နံပါတ်" သို့မဟုတ် "အမည် - နံပါတ်" ပုံစံဖြစ်ရမည် (ဥပမာ - ကောင်းတပ်-၁)';
+  const hhNoRegex = /^[a-zA-Z\u1000-\u109F\s]+(?:\s*\([a-zA-Z\u1000-\u109F0-9၀-၉\s]+\))?\s*[-–—]\s*[0-9၀-၉]+$/;
+  if (!hhNoRegex.test(str)) return 'ပုံစံမမှန်ပါ - "အမည်-နံပါတ်" သို့မဟုတ် "အမည်(၁)-နံပါတ်" ပုံစံဖြစ်ရမည် (ဥပမာ - ကောင်းတပ်-၁၊ မိုင်းဘော်(၁)-၁)';
   return null;
 };
 
@@ -513,7 +553,7 @@ export const validatePreviousId = (value) => {
     return null;
   }
 
-  const codeRegex = /^(?:[A-Z]{2,10}|[\u1000-\u102A]{2,10})-[၀-၉]{4,8}$/;
+  const codeRegex = /^(?:[A-Z]{2,10}|[\u1000-\u102A]{2,10})-(?:[0-9]{4,8}|[၀-၉]{4,8})$/;
   if (codeRegex.test(str)) {
     return null;
   }
@@ -544,18 +584,18 @@ export const validatePreviousId = (value) => {
     const prefix = parts[0].trim();
     const digits = parts[1] ? parts[1].trim() : '';
 
-    if (!/^[A-Z]{2,10}$/i.test(prefix) && !/^[\u1000-\u102A]{2,10}$/.test(prefix)) {
-      return `ရှေ့အက္ခရာကုဒ် "${prefix}" ပုံစံမမှန်ပါ (ဥပမာ - MNTN သို့မဟုတ် မတန)`;
+    if (!/^[A-Z]{2,10}$/.test(prefix) && !/^[\u1000-\u102A]{2,10}$/.test(prefix)) {
+      return `ရှေ့အက္ခရာကုဒ် "${prefix}" ပုံစံမမှန်ပါ — စာလုံးအကြီးဖြင့် ရေးပါ (ဥပမာ - NTU, AT, MNTN သို့မဟုတ် မတန)`;
     }
 
-    if (!/^[၀-၉0-9]{4,8}$/.test(digits)) {
-      return `ဟိုင်ဖင် (-) နောက်တွင် ဂဏန်း ၆ လုံး ထည့်သွင်းရပါမည် (ဥပမာ - MNTN-၀၀၁၂၇၄)`;
+    if (!/^(?:[0-9]{4,8}|[၀-၉]{4,8})$/.test(digits)) {
+      return `ဟိုင်ဖင် (-) နောက်တွင် English ဂဏန်း သို့မဟုတ် မြန်မာဂဏန်း ၄ မှ ၈ လုံး ထည့်သွင်းရပါမည် — ရောနှောမသုံးရပါ (ဥပမာ - NTU-127191 သို့မဟုတ် MNTN-၀၀၁၂၇၄)`;
     }
 
-    return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "MNTN-၀၀၁၂၇၄" သို့မဟုတ် "၁၃/နမတ(နိုင်)၀၅၀၉၈၃"`;
+    return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "NTU-127191", "MNTN-၀၀၁၂၇၄" သို့မဟုတ် "၁၃/နမတ(နိုင်)၀၅၀၉၈၃"`;
   }
 
-  return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "၁၃/နမတ(နိုင်)၀၅၀၉၈၃" သို့မဟုတ် "MNTN-၀၀၁၂၇၄" ဖြစ်ရပါမည်`;
+  return `Previous ID No. "${str}" ပုံစံမမှန်ပါ။ စံပုံစံ - "၁၃/နမတ(နိုင်)၀၅၀၉၈၃", "NTU-127191" သို့မဟုတ် "MNTN-၀၀၁၂၇၄" ဖြစ်ရပါမည်`;
 };
 
 const detectWardVillageGroupType = (value) => {
@@ -832,7 +872,7 @@ export const processData = (rawData, meta = {}) => {
     }
 
     Object.keys(rowData).forEach(key => {
-      if (key !== 'taang_land_id_no' && key !== 'previous_id_no') {
+      if (key !== 'taang_land_id_no' && key !== 'previous_id_no' && key !== 'house_no') {
         if (key === 'occupation' && isAllowedEnglishOccupation(rowData[key])) {
           return;
         }
@@ -869,7 +909,13 @@ export const processData = (rawData, meta = {}) => {
     const wardError = validateWardVillageGroup(parsedRow.ward_village_group);
     if (wardError) spellingIssues.push({ field: 'ရပ်ကွက်/ရွာ/အုပ်စု', value: parsedRow.ward_village_group, issue: wardError });
 
-    if (parsedRow.district && !parsedRow.district.endsWith(' ခရိုင်')) {
+    if (parsedRow.district && parsedRow.district.includes('ရူကော')) {
+      spellingIssues.push({
+        field: 'ခရိုင်',
+        value: parsedRow.district,
+        issue: `ခရိုင်အမည် "${parsedRow.district}" သည် စံစာရင်းတွင် မပါဝင်ပါ — "မန်တုံ ခရိုင်" ကို ဆိုလိုပါသလား?`,
+      });
+    } else if (parsedRow.district && !parsedRow.district.endsWith(' ခရိုင်')) {
       spellingIssues.push({ field: 'ခရိုင်', value: parsedRow.district, issue: '" ခရိုင်" ဟူသောစကားလုံးဖြင့် အဆုံးသတ်ရမည်။ ဥပမာ — "မန်တုံ ခရိုင်"' });
     }
 
