@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   FileSpreadsheet,
   FileWarning,
+  Download,
   Upload,
   Search,
   X,
@@ -31,6 +32,8 @@ const ValidationResults = ({
   fileName,
   checkResults,
   loading = false,
+  verifiedFileName = null,
+  onDownloadVerified = null,
   onDownloadErrorReport,
   onReupload,
   onReset,
@@ -210,6 +213,17 @@ const ValidationResults = ({
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+          {isAllClean && onDownloadVerified && (
+            <button
+              type="button"
+              onClick={onDownloadVerified}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#15803D] hover:bg-[#166534] text-white border border-[#15803D] text-[13px] font-semibold transition-colors active:scale-[0.98] w-full sm:w-auto"
+            >
+              <Download size={15} />
+              <span>စစ်ဆေးပြီးဖိုင် ဒေါင်းလုဒ်လုပ်ရန် (Download Verified)</span>
+            </button>
+          )}
+
           {(hasErrors || hasWarnings) && (
             <button
               type="button"
@@ -297,6 +311,14 @@ const ValidationResults = ({
                 <p className="text-[13px] text-[#166534] mt-0.5 my-myanmar">
                   ဖိုင်အတွင်းရှိ ဒေတာများအားလုံး စံနှုန်းများနှင့် ကိုက်ညီပါသည်။ TPS Database ထဲသို့ ထည့်သွင်းရန် အသင့်ဖြစ်ပါပြီ။ (File passed verification and is ready for database upload.)
                 </p>
+                {verifiedFileName && (
+                  <p className="text-[12px] text-[#14532D] mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold">Verified File Name:</span>
+                    <code className="px-2 py-0.5 bg-white border border-[#BBF7D0] font-mono text-[12px] text-[#14532D] break-all leading-relaxed">
+                      {verifiedFileName}
+                    </code>
+                  </p>
+                )}
               </div>
             </div>
           </div>

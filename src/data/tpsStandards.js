@@ -145,7 +145,7 @@ export const TPS_STANDARD_GROUPS = [
     titleEn: 'Nationality, Resident Status & Religion Rules',
     items: [
       { num: 14, text: 'အခြားသော အကွက်များဖြစ်သည့် Nationality ၊ Resident ၊ Religious အကွက်များကို အတိုကောက်ဖြင့် လုံးဝ မဖြည့်သွင်းရ (ဥပမာ - တအ × (တအာင်း ✓), ကရ × (ကရင် ✓), ခရယ × (ခရစ်ယာန် ✓))။' },
-      { num: 15, text: 'Nationality / Resident အကွက်များတွင် "+" နှင့် အခြား သင်္ကေတများ (- / : =) လုံးဝ မသုံးရ — လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းရမည်။ (ဥပမာ - တအာင်း ✓၊ တအာင်း+ကချင် ×)' },
+      { num: 15, text: 'Nationality / Resident အကွက်များတွင် "+" နှင့် အခြား သင်္ကေတများ (- / : =) လုံးဝ မသုံးရ — ဖခင်၏ လူမျိုးအတိုင်း လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းရမည်။ (ဥပမာ - ဗမာ ✓၊ ဗမာ+ရှမ်း ×)' },
     ],
   },
   {
@@ -173,7 +173,7 @@ export const EXPECTED_COLUMNS_SPEC = [
   { header: "Father's Name", mm: 'အဖေရဲ့အမည်', required: false, example: 'ဦးဘ' },
   { header: "Mother's Name", mm: 'အမေရဲ့အမည်', required: false, example: 'ဒေါ်မြ' },
   { header: 'Household Relationship', mm: 'တော်စပ်ပုံ', required: true, example: 'ဦးစီး / ဇနီး / သား' },
-  { header: 'Occupation', mm: 'အလုပ်အကိုင်', required: false, example: 'လက်ဖက်' },
+  { header: 'Occupation', mm: 'အလုပ်အကိုင်', required: false, example: 'တောင်သူ / လက်ဖက် / NGO (Myanmar or English)' },
   { header: 'Previous ID No.', mm: 'ယခင်အမှတ်စဉ်', required: false, example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃ / NTU-127191' },
   { header: "Ta'ang Land ID No.", mm: 'တအာင်းပြည်မြေအမှတ်', required: false, example: 'No - 01001412000123456' },
   { header: 'Nationality', mm: 'လူမျိုး', required: false, example: 'တအာင်း' },

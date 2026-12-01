@@ -1,8 +1,10 @@
 import * as XLSX from 'xlsx';
+import XLSXStylePkg from 'xlsx-js-style';
 import Papa from 'papaparse';
 import rabbit from 'rabbit-node';
 
 const { zg2uni } = rabbit;
+const StyledXLSX = XLSXStylePkg?.utils ? XLSXStylePkg : XLSXStylePkg?.default || XLSXStylePkg;
 
 // ============ MYANMAR TEXT UTILITIES (Matching CsvUploader ruleset) ============
 
@@ -437,7 +439,7 @@ export const validateMyanmarText = (text, fieldKey = null) => {
       }
     } else if (fieldKey === 'nationality' || fieldKey === 'resident_status') {
       if (/[+\-/:=]/.test(str)) {
-        issues.push('လူမျိုးအကွက်တွင် "+" သို့မဟုတ် ပေါင်းစပ်သင်္ကေတများ မသုံးရပါ — လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းပါ (Single nationality only; "+" is not allowed)');
+        issues.push('လူမျိုးအကွက်တွင် "+" သို့မဟုတ် ပေါင်းစပ်သင်္ကေတများ မသုံးရပါ — ဖခင်၏ လူမျိုးအတိုင်း လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းပါ (Single nationality only — follow father\'s nationality; "+" is not allowed)');
       } else if (!DICTS.nationalities.some(r => r === str)) {
         const sugg = getNearestNationality(str);
         if (sugg) {
@@ -449,11 +451,13 @@ export const validateMyanmarText = (text, fieldKey = null) => {
     }
   }
 
-  const myanmarSegments = str.split(/[\s,\-\/\.\(\)\+0-9၀-၉]+/);
-  for (const seg of myanmarSegments) {
-    if (/[\u1000-\u109F]/.test(seg) && /[a-zA-Z]/.test(seg)) {
-      issues.push('အင်္ဂလိပ်စာလုံးနှင့် မြန်မာစာလုံး ရောနှောမသုံးရပါ (Latin characters mixed with Myanmar)');
-      break;
+  if (fieldKey !== 'occupation') {
+    const myanmarSegments = str.split(/[\s,\-\/\.\(\)\+0-9၀-၉]+/);
+    for (const seg of myanmarSegments) {
+      if (/[\u1000-\u109F]/.test(seg) && /[a-zA-Z]/.test(seg)) {
+        issues.push('အင်္ဂလိပ်စာလုံးနှင့် မြန်မာစာလုံး ရောနှောမသုံးရပါ (Latin characters mixed with Myanmar)');
+        break;
+      }
     }
   }
 
@@ -872,10 +876,7 @@ export const processData = (rawData, meta = {}) => {
     }
 
     Object.keys(rowData).forEach(key => {
-      if (key !== 'taang_land_id_no' && key !== 'previous_id_no' && key !== 'house_no') {
-        if (key === 'occupation' && isAllowedEnglishOccupation(rowData[key])) {
-          return;
-        }
+      if (key !== 'taang_land_id_no' && key !== 'previous_id_no' && key !== 'house_no' && key !== 'occupation') {
         const rawVal = rowData[key];
         if (rawVal && /[a-zA-Z0-9]/.test(rawVal)) {
           const label = FieldLabels[key] || key;
@@ -960,6 +961,189 @@ export const processData = (rawData, meta = {}) => {
 };
 
 // ============ EXPORT HELPERS ============
+
+const sanitizeFilePart = (text) => {
+  if (!text) return '';
+  return String(text)
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const pickUniqueFieldSummary = (rows, key) => {
+  const unique = [];
+  for (const row of rows) {
+    const val = sanitizeFilePart(row[key]);
+    if (val && !unique.includes(val)) {
+      unique.push(val);
+    }
+  }
+  if (unique.length === 0) return '';
+  if (unique.length <= 2) return unique.join(', ');
+  return `${unique.slice(0, 2).join(', ')} (+${unique.length - 2})`;
+};
+
+export const buildVerifiedFileName = (checkResults, originalFileName, dateObj = new Date()) => {
+  const rows = checkResults?.validRows || [];
+  const wardPart = pickUniqueFieldSummary(rows, 'ward_village_group');
+  const townshipPart = pickUniqueFieldSummary(rows, 'township');
+  const districtPart = pickUniqueFieldSummary(rows, 'district');
+
+  const yyyy = dateObj.getFullYear();
+  const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const dd = String(dateObj.getDate()).padStart(2, '0');
+  const datePart = `${yyyy}-${mm}-${dd}`;
+
+  const baseParts = [wardPart, townshipPart, districtPart, datePart, 'Verified'].filter(Boolean);
+  return `${baseParts.join(' - ')}.xlsx`;
+};
+
+const CENTER_ALIGNED_KEYS = new Set([
+  'date_of_birth',
+  'gender',
+  'previous_id_no',
+  'taang_land_id_no',
+  'house_no',
+  'submission_date',
+]);
+
+const estimateDisplayLength = (val) => {
+  if (val === null || val === undefined) return 0;
+  const str = String(val);
+  let len = 0;
+  for (const ch of str) {
+    // Myanmar glyphs occupy slightly more horizontal space than narrow Latin characters
+    len += /[\u1000-\u109F]/.test(ch) ? 1.25 : 1;
+  }
+  return Math.ceil(len);
+};
+
+export const createVerifiedWorkbook = (rawData, checkResults) => {
+  if (!rawData || rawData.length < 2) return null;
+
+  const rawHeaders = rawData[0].map((h) => (h !== undefined && h !== null ? String(h).trim() : ''));
+  let colCount = rawHeaders.length;
+  for (let i = rawHeaders.length - 1; i >= 0; i--) {
+    if (rawHeaders[i] !== '') {
+      colCount = i + 1;
+      break;
+    }
+  }
+
+  const headers = rawHeaders.slice(0, colCount);
+  const dataRows = rawData
+    .slice(1)
+    .map((row) => Array.from({ length: colCount }, (_, c) => (row[c] !== undefined && row[c] !== null ? String(row[c]).trim() : '')))
+    .filter((row) => row.some((cell) => cell !== ''));
+
+  const aoa = [headers, ...dataRows];
+  const ws = StyledXLSX.utils.aoa_to_sheet(aoa);
+
+  const colKeys = headers.map((h) => ExcelHeaderMap[h] || null);
+  const hnColIdx = colKeys.indexOf('household_no');
+
+  const colWidths = headers.map((h, cIdx) => {
+    let maxLen = estimateDisplayLength(h);
+    for (const row of dataRows) {
+      maxLen = Math.max(maxLen, estimateDisplayLength(row[cIdx]));
+    }
+    const width = Math.min(Math.max(maxLen + 4, 12), 38);
+    return { wch: width };
+  });
+  ws['!cols'] = colWidths;
+
+  const borderThin = {
+    top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  };
+  const headerBorder = {
+    top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    bottom: { style: 'medium', color: { rgb: '1E40AF' } },
+    left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  };
+
+  const rowHeights = [{ hpt: 32 }];
+  let currentHn = '';
+  let useAltBand = false;
+
+  for (let r = 0; r < aoa.length; r++) {
+    if (r > 0 && hnColIdx !== -1) {
+      const cellHn = aoa[r][hnColIdx];
+      if (cellHn && cellHn !== currentHn) {
+        if (currentHn !== '') useAltBand = !useAltBand;
+        currentHn = cellHn;
+      }
+    } else if (r > 0) {
+      useAltBand = r % 2 === 0;
+    }
+
+    let maxLines = 1;
+    for (let c = 0; c < colCount; c++) {
+      const addr = StyledXLSX.utils.encode_cell({ r, c });
+      const cellVal = aoa[r][c] || '';
+      if (!ws[addr]) {
+        ws[addr] = { t: 's', v: cellVal };
+      } else {
+        ws[addr].t = 's';
+        ws[addr].v = cellVal;
+      }
+      ws[addr].z = '@';
+
+      if (r === 0) {
+        ws[addr].s = {
+          font: { name: 'Pyidaungsu', sz: 11, bold: true, color: { rgb: '111827' } },
+          fill: { patternType: 'solid', fgColor: { rgb: 'DBEAFE' } },
+          alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+          border: headerBorder,
+        };
+      } else {
+        const key = colKeys[c];
+        const horiz = CENTER_ALIGNED_KEYS.has(key) ? 'center' : 'left';
+        const colW = colWidths[c].wch;
+        const estLen = estimateDisplayLength(cellVal);
+        if (estLen > colW - 2) {
+          maxLines = Math.max(maxLines, Math.ceil(estLen / Math.max(colW - 2, 8)));
+        }
+
+        ws[addr].s = {
+          font: { name: 'Pyidaungsu', sz: 11, color: { rgb: '111827' } },
+          fill: {
+            patternType: 'solid',
+            fgColor: { rgb: useAltBand ? 'F8FAFC' : 'FFFFFF' },
+          },
+          alignment: { horizontal: horiz, vertical: 'center', wrapText: true },
+          border: borderThin,
+        };
+      }
+    }
+
+    if (r > 0) {
+      rowHeights.push({ hpt: Math.max(24, Math.min(maxLines * 18 + 6, 72)) });
+    }
+  }
+
+  ws['!rows'] = rowHeights;
+
+  const wb = StyledXLSX.utils.book_new();
+  const sheetTitle =
+    (checkResults?.sheetNames?.[0] &&
+      String(checkResults.sheetNames[0]).replace(/[\\/*?:[\]]/g, '').slice(0, 31)) ||
+    'Verified Data';
+  StyledXLSX.utils.book_append_sheet(wb, ws, sheetTitle);
+  return wb;
+};
+
+export const downloadVerifiedFile = (rawData, checkResults, originalFileName) => {
+  if (!rawData || !checkResults?.isValid || checkResults.errors.length > 0) return;
+
+  const wb = createVerifiedWorkbook(rawData, checkResults);
+  if (!wb) return;
+  const downloadName = buildVerifiedFileName(checkResults, originalFileName);
+  StyledXLSX.writeFile(wb, downloadName);
+};
 
 export const exportCorrectedCSV = (validRows, fileName) => {
   if (!validRows || validRows.length === 0) return;
@@ -1090,11 +1274,15 @@ export const playNotificationSound = (isSuccess) => {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
     const ctx = new AudioContext();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
 
     if (isSuccess) {
+      // Ascending major arpeggio chime (C5 -> E5 -> G5 -> C6)
       const notes = [523.25, 659.25, 783.99, 1046.50];
       const startTimes = [0, 0.08, 0.16, 0.24];
-      const durations = [0.25, 0.25, 0.25, 0.35];
+      const durations = [0.25, 0.25, 0.25, 0.38];
 
       notes.forEach((freq, i) => {
         const osc = ctx.createOscillator();
@@ -1102,17 +1290,20 @@ export const playNotificationSound = (isSuccess) => {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, ctx.currentTime + startTimes[i]);
         gainNode.gain.setValueAtTime(0, ctx.currentTime + startTimes[i]);
-        gainNode.gain.linearRampToValueAtTime(0.28, ctx.currentTime + startTimes[i] + 0.02);
+        gainNode.gain.linearRampToValueAtTime(0.32, ctx.currentTime + startTimes[i] + 0.02);
         gainNode.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startTimes[i] + durations[i]);
         osc.connect(gainNode);
         gainNode.connect(ctx.destination);
         osc.start(ctx.currentTime + startTimes[i]);
         osc.stop(ctx.currentTime + startTimes[i] + durations[i]);
       });
+
+      setTimeout(() => ctx.close().catch(() => {}), 900);
     } else {
-      const notes = [293.66, 261.63];
-      const startTimes = [0, 0.18];
-      const durations = [0.16, 0.3];
+      // Distinct descending failed-verification alert melody (E4 -> D4 -> C4 -> C4 -> A3 -> G3)
+      const notes = [329.63, 293.66, 261.63, 261.63, 220.00, 196.00];
+      const startTimes = [0, 0.16, 0.32, 0.54, 0.72, 0.90];
+      const durations = [0.15, 0.15, 0.20, 0.16, 0.16, 0.45];
 
       notes.forEach((freq, i) => {
         const osc = ctx.createOscillator();
@@ -1120,13 +1311,15 @@ export const playNotificationSound = (isSuccess) => {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, ctx.currentTime + startTimes[i]);
         gainNode.gain.setValueAtTime(0, ctx.currentTime + startTimes[i]);
-        gainNode.gain.linearRampToValueAtTime(0.32, ctx.currentTime + startTimes[i] + 0.015);
+        gainNode.gain.linearRampToValueAtTime(0.45, ctx.currentTime + startTimes[i] + 0.015);
         gainNode.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startTimes[i] + durations[i]);
         osc.connect(gainNode);
         gainNode.connect(ctx.destination);
         osc.start(ctx.currentTime + startTimes[i]);
         osc.stop(ctx.currentTime + startTimes[i] + durations[i]);
       });
+
+      setTimeout(() => ctx.close().catch(() => {}), 1600);
     }
   } catch (err) {
     console.warn('Audio playback failed:', err);

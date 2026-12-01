@@ -1,10 +1,13 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import Papa from 'papaparse';
 import {
   FileSpreadsheet,
   Loader2,
   ClipboardCheck,
   AlertCircle,
+  CheckCircle2,
+  XCircle,
   X,
   Upload,
 } from 'lucide-react';
@@ -13,6 +16,8 @@ import {
   excelToJson,
   processData,
   exportErrorReport,
+  buildVerifiedFileName,
+  downloadVerifiedFile,
   playNotificationSound,
 } from '../utils/tpsValidation';
 import StandardsReference from './StandardsReference';
@@ -23,10 +28,28 @@ export { deepEnsureUnicode };
 const ExcelChecker = ({ soundEnabled = true }) => {
   const [loading, setLoading] = useState(false);
   const [fileName, setFileName] = useState(null);
+  const [rawSheetData, setRawSheetData] = useState(null);
   const [checkResults, setCheckResults] = useState(null);
   const [uploadError, setUploadError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [flashState, setFlashState] = useState(null); // 'success' | 'error' | null
   const fileInputRef = useRef(null);
+  const flashTimerRef = useRef(null);
+  const shouldReduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  const triggerFlash = (status) => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setFlashState(status);
+    flashTimerRef.current = setTimeout(() => {
+      setFlashState(null);
+    }, 1200);
+  };
 
   const processFile = async (file) => {
     if (!file) return;
@@ -47,6 +70,7 @@ const ExcelChecker = ({ soundEnabled = true }) => {
     setLoading(true);
     setUploadError(null);
     setFileName(file.name);
+    setRawSheetData(null);
     setCheckResults(null);
 
     try {
@@ -64,10 +88,13 @@ const ExcelChecker = ({ soundEnabled = true }) => {
       }
 
       const results = processData(jsonData, { sheetNames });
+      setRawSheetData(jsonData);
       setCheckResults(results);
 
+      const isSuccess = results.errors.length === 0 && results.warnings.length === 0;
+      triggerFlash(isSuccess ? 'success' : 'error');
+
       if (soundEnabled) {
-        const isSuccess = results.errors.length === 0 && results.warnings.length === 0;
         playNotificationSound(isSuccess);
       }
     } catch (err) {
@@ -77,6 +104,11 @@ const ExcelChecker = ({ soundEnabled = true }) => {
           'ဖိုင်ဖတ်ရှုရာတွင် အမှားဖြစ်ပွားပါသည် — ဖိုင်ပုံစံကို စစ်ဆေးပါ။ (Failed to process file. Please check the format.)'
       );
       setFileName(null);
+      setRawSheetData(null);
+      triggerFlash('error');
+      if (soundEnabled) {
+        playNotificationSound(false);
+      }
     } finally {
       setLoading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -112,8 +144,11 @@ const ExcelChecker = ({ soundEnabled = true }) => {
   };
 
   const resetChecker = () => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setFlashState(null);
     setCheckResults(null);
     setFileName(null);
+    setRawSheetData(null);
     setUploadError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -129,6 +164,52 @@ const ExcelChecker = ({ soundEnabled = true }) => {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {/* Full-Screen Verification Flash Overlay (Green on Pass / Red on Fail) */}
+      <AnimatePresence>
+        {flashState && (
+          <motion.div
+            key={flashState}
+            aria-hidden="true"
+            initial={shouldReduceMotion ? { opacity: 0.9 } : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className={`fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-6 ${
+              flashState === 'success' ? 'bg-green-600/90' : 'bg-red-600/90'
+            }`}
+          >
+            <motion.div
+              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+              className="flex flex-col items-center text-center text-white"
+            >
+              {flashState === 'success' ? (
+                <>
+                  <CheckCircle2 size={96} strokeWidth={1.75} />
+                  <p className="mt-4 text-[22px] sm:text-[26px] font-bold tracking-tight my-myanmar">
+                    စစ်ဆေးမှု အောင်မြင်ပါသည်
+                  </p>
+                  <p className="mt-1 text-[14px] sm:text-[15px] font-semibold uppercase tracking-wider text-green-100">
+                    All Checks Passed
+                  </p>
+                </>
+              ) : (
+                <>
+                  <XCircle size={96} strokeWidth={1.75} />
+                  <p className="mt-4 text-[22px] sm:text-[26px] font-bold tracking-tight my-myanmar">
+                    အမှားများ တွေ့ရှိပါသည်
+                  </p>
+                  <p className="mt-1 text-[14px] sm:text-[15px] font-semibold uppercase tracking-wider text-red-100">
+                    Verification Failed
+                  </p>
+                </>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <input
         id="hdc-file-upload"
         type="file"
@@ -269,6 +350,18 @@ const ExcelChecker = ({ soundEnabled = true }) => {
           fileName={fileName}
           checkResults={checkResults}
           loading={loading}
+          verifiedFileName={
+            checkResults.isValid &&
+            checkResults.errors.length === 0 &&
+            checkResults.warnings.length === 0
+              ? buildVerifiedFileName(checkResults, fileName)
+              : null
+          }
+          onDownloadVerified={
+            rawSheetData
+              ? () => downloadVerifiedFile(rawSheetData, checkResults, fileName)
+              : null
+          }
           onDownloadErrorReport={() => exportErrorReport(checkResults, fileName)}
           onReupload={triggerFileSelect}
           onReset={resetChecker}
