@@ -50,7 +50,7 @@ function App() {
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/web_logo.png"
-              alt="TLFUG Immigration Logo"
+              alt="TLG Immigration Logo"
               className="h-9 sm:h-10 w-9 sm:w-10 object-contain flex-shrink-0"
             />
             <div className="border-l border-[#E5E7EB] pl-3 min-w-0">
