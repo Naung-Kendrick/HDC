@@ -41,7 +41,11 @@ const ValidationResults = ({
   const shouldReduceMotion = useReducedMotion();
   const hasErrors = checkResults.errors.length > 0;
   const hasWarnings = checkResults.warnings.length > 0;
-  const isAllClean = checkResults.isValid && !hasErrors && !hasWarnings;
+  const hasMultipleSheets = Boolean(
+    checkResults.sheetNames && checkResults.sheetNames.length > 1
+  );
+  const isAllClean =
+    checkResults.isValid && !hasErrors && !hasWarnings && !hasMultipleSheets;
 
   const [activeTab, setActiveTab] = useState(
     hasErrors ? 'errors' : hasWarnings ? 'warnings' : 'valid'
@@ -175,8 +179,6 @@ const ValidationResults = ({
   const headerAnalysis = checkResults.headerAnalysis;
   const hasMissingColumns =
     headerAnalysis && headerAnalysis.missingStandardHeaders.length > 0;
-  const hasMultipleSheets =
-    checkResults.sheetNames && checkResults.sheetNames.length > 1;
 
   return (
     <div className="space-y-4">
@@ -201,10 +203,10 @@ const ValidationResults = ({
               )}
             </div>
             {hasMultipleSheets && (
-              <p className="text-[12px] text-[#B45309] mt-1 flex items-center gap-1.5">
-                <Info size={13} className="flex-shrink-0" />
+              <p className="text-[12px] text-[#DC2626] font-medium mt-1 flex items-center gap-1.5">
+                <AlertCircle size={13} className="flex-shrink-0" />
                 <span className="my-myanmar">
-                  Excel ဖိုင်တွင် Sheet {checkResults.sheetNames.length} ခု ပါဝင်နေပါသည် — ပထမ Sheet (&ldquo;{checkResults.sheetNames[0]}&rdquo;) ကိုသာ စစ်ဆေးထားပါသည်။
+                  အမှား — Excel ဖိုင်တွင် Sheet {checkResults.sheetNames.length} ခု ({checkResults.sheetNames.map((s) => `"${s}"`).join('၊ ')}) ပါဝင်နေပါသည် — Sheet (၁) ခုတည်းသာ ရှိရပါမည်။
                 </span>
               </p>
             )}
@@ -224,7 +226,7 @@ const ValidationResults = ({
             </button>
           )}
 
-          {(hasErrors || hasWarnings) && (
+          {(hasErrors || hasWarnings || hasMultipleSheets) && (
             <button
               type="button"
               onClick={onDownloadErrorReport}
@@ -323,7 +325,7 @@ const ValidationResults = ({
             </div>
           </div>
         </motion.div>
-      ) : hasErrors ? (
+      ) : hasErrors || hasMultipleSheets ? (
         <div
           role="status"
           aria-live="polite"
@@ -334,10 +336,16 @@ const ValidationResults = ({
             <AlertCircle size={22} className="text-[#DC2626] flex-shrink-0 mt-0.5" />
             <div>
               <h3 className="text-[15px] font-semibold text-[#7F1D1D] my-myanmar">
-                စစ်ဆေးမှု မအောင်မြင်ပါ — ပြင်ဆင်ရန် အမှား {checkResults.errors.length} ကြောင်း တွေ့ရှိပါသည် (Validation Failed)
+                {hasMultipleSheets && hasErrors
+                  ? `စစ်ဆေးမှု မအောင်မြင်ပါ — Excel ဖိုင်တွင် Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပြီး ပြင်ဆင်ရန် အမှား ${checkResults.errors.length} ကြောင်း တွေ့ရှိပါသည် (Validation Failed)`
+                  : hasMultipleSheets
+                    ? `စစ်ဆေးမှု မအောင်မြင်ပါ — Excel ဖိုင်တွင် Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပါသည် (Validation Failed: Multiple Sheets Not Allowed)`
+                    : `စစ်ဆေးမှု မအောင်မြင်ပါ — ပြင်ဆင်ရန် အမှား ${checkResults.errors.length} ကြောင်း တွေ့ရှိပါသည် (Validation Failed)`}
               </h3>
               <p className="text-[13px] text-[#991B1B] mt-0.5 my-myanmar">
-                အောက်ပါဇယားတွင် အမှားများကို စစ်ဆေးပါ သို့မဟုတ် Error Report (.xlsx) ဒေါင်းလုဒ်လုပ်၍ Excel တွင် ပြင်ဆင်ပြီး &ldquo;Re-upload&rdquo; ဖြင့် တစ်ချက်တည်း ပြန်စစ်ပါ။
+                {hasMultipleSheets
+                  ? `Excel ဖိုင်တွင် Sheet (၁) ခုတည်းသာ ပါဝင်ရပါမည် (လက်ရှိ Sheet များ: ${checkResults.sheetNames.map((s) => `"${s}"`).join('၊ ')})။ ပိုနေသော Sheet များကို ဖျက်၍ Sheet (၁) ခုတည်းထားပြီး "Re-upload" ဖြင့် ပြန်လည်စစ်ဆေးပါ။ (Excel file must contain only 1 sheet. Please delete extra sheets and re-upload.)`
+                  : 'အောက်ပါဇယားတွင် အမှားများကို စစ်ဆေးပါ သို့မဟုတ် Error Report (.xlsx) ဒေါင်းလုဒ်လုပ်၍ Excel တွင် ပြင်ဆင်ပြီး “Re-upload” ဖြင့် တစ်ချက်တည်း ပြန်စစ်ပါ။'}
               </p>
             </div>
           </div>

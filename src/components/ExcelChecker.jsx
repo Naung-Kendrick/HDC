@@ -91,7 +91,11 @@ const ExcelChecker = ({ soundEnabled = true }) => {
       setRawSheetData(jsonData);
       setCheckResults(results);
 
-      const isSuccess = results.errors.length === 0 && results.warnings.length === 0;
+      const isSuccess =
+        results.isValid &&
+        results.errors.length === 0 &&
+        results.warnings.length === 0 &&
+        !(results.sheetNames && results.sheetNames.length > 1);
       triggerFlash(isSuccess ? 'success' : 'error');
 
       if (soundEnabled) {

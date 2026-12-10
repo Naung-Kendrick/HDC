@@ -1276,19 +1276,23 @@ export const processData = (rawData, meta = {}) => {
     throw new Error('ဒေတာဖြည့်သွင်းထားသော စာကြောင်းများ မတွေ့ရှိပါ (No populated data rows found beneath header row)');
   }
 
+  const sheetNames = meta.sheetNames || [];
+  const hasMultipleSheets = sheetNames.length > 1;
+
   return {
     totalRows: processedCount,
     errors,
     warnings,
     validRows,
-    isValid: errors.length === 0,
+    isValid: errors.length === 0 && !hasMultipleSheets,
+    hasMultipleSheets,
     headerAnalysis: {
       matchedCount: matchedKeys.size,
       totalStandardCount: STANDARD_CSV_HEADERS.length,
       missingStandardHeaders,
       unknownHeaders,
     },
-    sheetNames: meta.sheetNames || [],
+    sheetNames,
   };
 };
 
@@ -1516,7 +1520,8 @@ export const exportCorrectedCSV = (validRows, fileName) => {
 };
 
 export const exportErrorReport = (checkResults, fileName) => {
-  if (!checkResults || (checkResults.errors.length === 0 && checkResults.warnings.length === 0)) return;
+  const hasMultipleSheets = Boolean(checkResults?.sheetNames && checkResults.sheetNames.length > 1);
+  if (!checkResults || (checkResults.errors.length === 0 && checkResults.warnings.length === 0 && !hasMultipleSheets)) return;
 
   const wb = XLSX.utils.book_new();
 
@@ -1530,6 +1535,12 @@ export const exportErrorReport = (checkResults, fileName) => {
     ['အမှားများ:', checkResults.errors.length],
     ['သတိပေးချက်များ:', checkResults.warnings.length],
     ['မှန်ကန်သောလိုင်းများ:', checkResults.validRows.length],
+    ...(hasMultipleSheets
+      ? [[
+          'Sheet အရေအတွက် အမှား:',
+          `Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပါသည် (${checkResults.sheetNames.join(', ')}) — Sheet (၁) ခုတည်းသာ ရှိရပါမည်`,
+        ]]
+      : []),
   ];
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
   wsSummary['!cols'] = [{ wch: 30 }, { wch: 20 }];
