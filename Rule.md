@@ -1,0 +1,292 @@
+# TPS Web App — Household Database Validation Rules (`Rule.md`)
+
+Complete data validation, schema, character-encoding, formatting, and dictionary specification enforced by the **HDC — Ta'ang Household Database Checker** before household Excel/CSV files are imported into the **TPS Web App Database**.
+
+---
+
+## 1. File & Workbook Structure Rules
+
+1. **Supported File Formats**: `.xlsx`, `.xls`, `.csv` (UTF-8 encoding, max file size `10 MB`).
+2. **Single Sheet Only (Strict)**:
+   - An Excel workbook **must contain only 1 sheet** (`workbook.SheetNames.length === 1`).
+   - Any workbook containing **2 or more sheets** (`sheetNames.length > 1`) **fails verification** (`isValid = false`), triggers the red failure state, and blocks Verified file export.
+3. **One File Per Location**: Each uploaded file should represent one Ward (`ရပ်ကွက်`), Village (`ရွာ`), or Village Group (`အုပ်စု`).
+4. **Header & Populated Rows**:
+   - **Row 1** must contain the standard English column headers.
+   - At least **1 populated data row** must exist beneath Row 1 (completely blank rows are skipped).
+   - **First data row (Row 2)** must explicitly contain a valid `Household No.` (if blank on Row 2, it defaults to `UNKNOWN-1` and fails validation).
+5. **No Merged Cells & No Duplicate Entries**: Do not merge Excel cells or duplicate member records.
+6. **Carry-Forward Fields Across Household Member Rows**:
+   - When left blank on subsequent rows beneath a household head, the following 4 fields inherit the most recent non-empty value above them:
+     - `household_no` (`Household No.`)
+     - `ward_village_group` (`Ward / Village / Group`)
+     - `township` (`Township`)
+     - `district` (`District`)
+
+---
+
+## 2. Standard 18-Column Schema
+
+| # | Excel Column Header | Internal Key | Myanmar Label | Required | Script / Language Rule | Example |
+|---|---------------------|--------------|---------------|----------|------------------------|---------|
+| 1 | `Household No.` | `household_no` | အိမ်ထောင်စုနံပါတ် | **Yes** | Myanmar text & Myanmar digits only | `ကောင်းတပ်-၁` / `မိုင်းဘော်(၁)-၁` |
+| 2 | `Name` | `name` | အမည် | **Yes** | Myanmar Unicode only | `မောင်အောင်` |
+| 3 | `Date of birth` | `date_of_birth` | မွေးသက္ကရာဇ် | **Yes** | Myanmar digits + dots (`.`) only | `၁၅.၀၆.၁၉၈၅` |
+| 4 | `Gender` | `gender` | ကျား/မ | **Yes** | Strict dictionary (`"က"` / `"ကျား"` / `"မ"` only) | `က` / `ကျား` / `မ` |
+| 5 | `Father's Name` | `fathers_name` | အဖေရဲ့အမည် | No | Myanmar Unicode only | `ဦးဘ` |
+| 6 | `Mother's Name` | `mothers_name` | အမေရဲ့အမည် | No | Myanmar Unicode only | `ဒေါ်မြ` |
+| 7 | `Household Relationship` | `household_relationship` | တော်စပ်ပုံ | **Yes** | Strict Myanmar dictionary (234 allowed) | `ဦးစီး` / `ဇနီး` / `သား` |
+| 8 | `Occupation` | `occupation` | အလုပ်အကိုင် | No | Myanmar Unicode **or** English allowed | `တောင်သူ` / `လက်ဖက်` / `NGO` |
+| 9 | `Previous ID No.` | `previous_id_no` | ယခင်အမှတ်စဉ် | Conditional | Myanmar NRC or Regional/Legacy Code | `၁၃/နမတ(နိုင်)၀၅၀၉၈၃` / `E/KME-292998` |
+| 10 | `Ta'ang Land ID No.` | `taang_land_id_no` | တအာင်းပြည်မြေအမှတ် | Conditional | `"No - "` + English digits only | `No - 01001412000123456` |
+| 11 | `Nationality` | `nationality` | လူမျိုး | No | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
+| 12 | `Resident Status` | `resident_status` | နေထိုင်ခွင့်အဆင့် | No | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
+| 13 | `Religious` | `religious` | ဘာသာ | No | Myanmar Unicode (5 standard values) | `ဗုဒ္ဓဘာသာ` |
+| 14 | `House NO.` | `house_no` | အိမ်နံပါတ် | No | Myanmar or English digits/text (Unicode) | `၁၂` / `12` |
+| 15 | `Ward / Village / Group` | `ward_village_group` | ရပ်ကွက်/ရွာ/အုပ်စု | **Yes** | Myanmar Unicode + English comma `,` | `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု` |
+| 16 | `Township` | `township` | မြို့နယ် | **Yes** | Myanmar Unicode ending with `" မြို့နယ်"` | `နမ္မတူ မြို့နယ်` |
+| 17 | `District` | `district` | ခရိုင် | **Yes** | Myanmar Unicode ending with `" ခရိုင်"` | `မန်တုံ ခရိုင်` |
+| 18 | `Submission Date` | `submission_date` | ဖြည့်သွင်းရက်စွဲ | No | Myanmar digits + dots (`.`) only | `၁၀.၁၀.၂၀၂၆` |
+
+> **Accepted Header Aliases for Column 9 (`previous_id_no`)**:
+> `Previous ID No.`, `Previous ID No`, `Previous ID`, `Previous Id No.`, `Previous Id No`, `Previous Id`
+
+---
+
+## 3. Global Font, Encoding & Myanmar Orthography Rules
+
+### 3.1 Strict Unicode Only — Zero Zawgyi Tolerance
+- All text must use **Myanmar Unicode (Pyidaungsu)** — **no auto-conversion** is performed during strict verification; Zawgyi rows are flagged as critical errors.
+- Checked across `household_no`, `name`, `fathers_name`, `mothers_name`, `household_relationship`, `occupation`, `nationality`, `religious`, `ward_village_group`, `township`, `district`, `resident_status`, `previous_id_no`, and `house_no`.
+- **Zawgyi Detection Patterns (`isZawgyi`)**:
+  1. Zawgyi-only codepoints: `/[\u1060-\u1097\u1033\u1034]/`
+  2. Visual-order `ေ` (`\u1031`) at start/boundary before consonant: `/(?:^|[\s,.\-()\/0-9၀-၉])\u1031[\u1000-\u1021]/`
+  3. Visual-order `ေ` after final syllable markers before consonant: `/[\u103A\u1038\u1037\u1036\u102B\u102C\u102D\u102E\u102F\u1030\u1032]\u1031[\u1000-\u1021]/`
+  4. Zawgyi diacritic reversals: `/\u103A[\u102F\u1030]/`, `/[\u102F\u1030]\u103D/`, `/\u103E\u103D/`, `/\u1039[^\u1000-\u1021]|\u1039$/`
+  5. `\u104E` (`၎`) used mid-word after a consonant: `/[\u1000-\u1021]\u104E/`
+
+### 3.2 Zero-Width Character Normalization
+- Invisible zero-width characters (`[\u200B-\u200D\uFEFF]`, such as ZWNJ `U+200C` and ZWSP `U+200B` inserted by keyboards) are stripped before trimming and dictionary comparison so visually identical words (e.g. `\u200Cမြေး` vs `မြေး`) validate cleanly.
+
+### 3.3 Prohibition of English Letters & Arabic Digits (`[a-zA-Z0-9]`)
+- `[a-zA-Z0-9]` is **strictly forbidden** in **all columns except**:
+  1. `Ta'ang Land ID No.` (`taang_land_id_no`)
+  2. `Previous ID No.` (`previous_id_no`)
+  3. `House NO.` (`house_no`)
+  4. `Occupation` (`occupation`)
+- In all other fields (excluding `occupation`), mixing Latin letters `[a-zA-Z]` and Myanmar characters `[\u1000-\u109F]` within the same token is also rejected.
+
+### 3.4 Myanmar Orthography & Diacritic Ordering (`validateMyanmarText`)
+1. **No consecutive duplicate diacritics/vowels**: `/([\u102B-\u103E])\1/` (e.g. double `း`, `ံ`, `့`, `ါ`/`ာ`, `ိ`, `ီ`, `ု`/`ူ`, `်`, `ျ`, `ြ`, `ွ`, `ှ`, `ေ`).
+2. **No upper vowel clashes**: `/[\u102D\u102E\u1036][\u102D\u102E\u1036]/` when the two signs differ (e.g. `နီိ`).
+3. **No lower vowel clashes**: `/[\u102F\u1030][\u102F\u1030]/` when the two signs differ (e.g. `ထူု`).
+4. **No dependent vowels on independent vowels**:
+   - `/[\u1023\u1024\u1025\u1027\u1028\u1029\u102A][\u102B-\u103E]/`
+   - `/ဦ[\u102B-\u1037\u1039-\u103E]/`
+5. **No kinzi consonant duplication**: `/\u1004\u103A\u1039([\u1000-\u1021])\1/` (e.g. `မင်္ဂဂါ`).
+6. **No invalid virama (`္`, `\u1039`)**: No double `(\u1039)\1`, no non-consonant after `\u1039`, and no trailing `\u1039$`.
+7. **No double `ေ` (`\u1031`) in one syllable**.
+8. **Strict syllable diacritic order**:
+   $$\text{Medials } (\text{ျ ြ ွ ှ}) \rightarrow \text{Vowels } (\text{ါ ာ ိ ီ ု ူ ေ ဲ}) \rightarrow \text{Asat } (\text{်}) \rightarrow \text{Tone Marks } (\text{့ း})$$
+
+---
+
+## 4. Field-by-Field Validation Rules
+
+### 4.1 `Household No.` (`household_no`)
+- **Required** on every row (via direct entry or carry-forward from Row 2+). Cannot be empty, `UNKNOWN`, or `UNKNOWN-1`.
+- **No English letters or Arabic digits** (must use Myanmar text and Myanmar digits `၀-၉`).
+- **Forbidden separators**: `/`, `.`, `,`, `၊` — use hyphen `-` only.
+- **Forbidden location words**: Must **not** contain `ရပ်ကွက်`, `ရွာ`, or `အုပ်စု` (`/(ရပ်ကွက်|ရွာ|အုပ်စု)/`).
+  - Write `ဟိုခို-၂` instead of `ဟိုခိုရပ်ကွက်-၂`.
+  - For numbered wards, write `မိုင်းဘော်(၁)-၁` instead of `ရပ်ကွက်-၁`.
+- **Format Regex**:
+  ```regex
+  /^[a-zA-Z\u1000-\u109F\s]+(?:\s*\([a-zA-Z\u1000-\u109F0-9၀-၉\s]+\))?\s*[-–—]\s*[0-9၀-၉]+$/
+  ```
+  *(Combined with the global no-English check on `household_no`, valid values are Myanmar name + optional Myanmar parenthetical number + `-` + Myanmar number, e.g. `ကောင်းတပ်-၁`, `မိုင်းဘော်(၁)-၁`.)*
+
+### 4.2 `Date of birth` (`date_of_birth`) & `Submission Date` (`submission_date`)
+- **`date_of_birth`** is **Required** (cannot be empty or `-`). If exact day/month is unknown, an estimated valid date must be entered.
+- **Myanmar digits only** (`၀-၉`); English digits (`0-9`) and letters are rejected.
+- **Dot (`.`) separator only**: `-`, `/`, and `,` are strictly rejected.
+- **Pattern** (after mapping `၀-၉` → `0-9`): `/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/` (`d.m.yyyy` or `dd.mm.yyyy`, e.g. `၁.၃.၁၉၉၉`, `၁၅.၀၆.၁၉၈၅`).
+- **Calendar Range Check**:
+  - `month`: `1` to `12`
+  - `day`: `1` to `31`, validated against actual days in that month/year (including leap years, e.g. `၂၉.၀၂.၂၀၂၃` is rejected because Feb 2023 has 28 days)
+  - `year`: `1900` to `currentYear`
+- **`submission_date`** is Optional; if filled, it must contain no English letters or Arabic digits (e.g. `၁၀.၁၀.၂၀၂၆`).
+
+### 4.2b `Gender` (`gender`)
+- **Required** on every row (`ကျား/မ`).
+- **Strict Allowed Values (`DICTS.genders` — 3 values ONLY)**:
+  - `"က"` (Male shorthand)
+  - `"ကျား"` (Male)
+  - `"မ"` (Female)
+- Invisible zero-width characters (`[\u200B-\u200D\uFEFF]`) and outer whitespace are stripped before comparison.
+- **Any other value** (such as `"ယောက်ျား"`, `"မိန်းမ"`, `"ကျား/မ"`, `"M"`, `"F"`, `"Male"`, `"Female"`, etc.) is **strictly rejected** (`hasCriticalError = true`).
+
+### 4.3 `Ta'ang Land ID No.` (`taang_land_id_no`)
+- **Optional**: Must be left **completely blank** if the person does not yet have a Ta'ang Land ID card (do not enter partial prefix codes like `No-01001`).
+- **Exact Prefix**: Must begin with `"No - "` (`N`, `o`, space, `-`, space).
+- **Digits**: Remainder must be **English digits only** (`/^[0-9]+$/`), with length **strictly greater than 3 and less than 20** (`4` to `19` digits).
+- **Example**: `No - 01001412000123456`
+
+### 4.4 `Previous ID No.` (`previous_id_no`)
+- **Optional**: Empty string `""`, `"-"`, `"N/A"`, `"NA"`, or `"မရှိ"` are accepted as empty/none.
+- If provided, must match **one of 3 accepted regex formats**:
+  1. **Myanmar NRC Format** (State code `၁`–`၁၄` + `/` + Township Myanmar code + `(Type)` + `6` Myanmar digits):
+     ```regex
+     /^(?:[၁-၉]|၁[၀-၄])\/[\u1000-\u102A\u103B-\u103E]+\([\u1000-\u103E]+\)[၀-၉]{6}$/
+     ```
+     *Example*: `၁၃/နမတ(နိုင်)၀၅၀၉၈၃`
+  2. **Township / District Prefix Code** (`2–10` uppercase English letters or Myanmar consonants + `-` + `4–8` English or Myanmar digits, unmixed):
+     ```regex
+     /^(?:[A-Z]{2,10}|[\u1000-\u102A]{2,10})-(?:[0-9]{4,8}|[၀-၉]{4,8})$/
+     ```
+     *Examples*: `NTU-127191`, `MNTN-၀၀၁၂၇၄`
+  3. **Legacy / Regional Registration Card Formats** (`4–6` English digits, optional region/series codes, optional `(D)` or `/D` duplicate suffix):
+     ```regex
+     /^([A-Z]{1,2}\/)?[A-Z]{1,4}(\/[A-Z])?[-/ ]?[0-9]{4,6}(\(D\)|\/D)?$/
+     ```
+     *Supported sub-formats*:
+     - `[1 letter]/[2–3 letter code]-[5–6 digits]`: `E/KME-292998`, `A/RGN-123456`
+     - `[3 letter code]-[5–6 digits]`: `KME-292998`, `MDY-123456`, `TGI-012345`
+     - `[2 letter code]-[5–6 digits]`: `BG-123456`, `PT-045678`, `MK-123456`
+     - `[4 letter code]-[5–6 digits]`: `TGGN-123456`, `SHGN-012345`
+     - `[1 letter]-[6 digits]`: `A-123456`, `B-045678`, `K-567890`
+     - `[2 letter region]/[2–3 letter township]-[5–6 digits]`: `SH/LSO-123456`, `MD/MKN-012345`
+     - `[township]/[series letter]-[5–6 digits]`: `RGN/A-123456`, `MDY/N-045678`
+     - Optional duplicate suffix: `MDY-123456(D)`, `BG-123456/D`
+
+### 4.5 `Occupation` (`occupation`)
+- **Optional**.
+- Allows **Myanmar Unicode**, **English**, or **mixed Myanmar/English** job titles (e.g. `တောင်သူ`, `လက်ဖက်`, `NGO`, `NGO Staff`, `Tea Farmer`).
+- Still enforces **no Zawgyi** and **valid Myanmar diacritic ordering** on any Myanmar characters present.
+
+### 4.6 `Ward / Village / Group` (`ward_village_group`)
+- **Required**, Myanmar Unicode only.
+- **Forbidden misspellings / non-standard terms**:
+  - `ရက်ကွက်` or `ရပ်ကွပ်` → must be `ရပ်ကွက်`
+  - `ကျေးရွာအုပ်စု` or `ရွာအုပ်စု` → must be `အုပ်စု`
+  - `ကျေးရွာ` → must be `ရွာ`
+- **Separator rule**: When specifying both Village and Group, separate them with an **English comma (`,`)** only — Myanmar comma `၊` is forbidden. Write Village first, then Group (e.g. `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု`).
+- **Mandatory Suffix & Space Rule**: Every comma-separated segment must contain `ရပ်ကွက်`, `ရွာ`, or `အုပ်စု`, and **must have a space (` `) before the suffix**:
+  - `အောင်မေတ္တာ ရပ်ကွက်` (valid) vs `အောင်မေတ္တာရပ်ကွက်` (invalid)
+  - `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု` (valid)
+
+### 4.7 `Township` (`township`) & `District` (`district`)
+- **`township`** (**Required**): Must end with `" မြို့နယ်"` (a single space followed by `မြို့နယ်`, e.g. `နမ္မတူ မြို့နယ်`).
+- **`district`** (**Required**):
+  - Must end with `" ခရိုင်"` (a single space followed by `ခရိုင်`, e.g. `မန်တုံ ခရိုင်`).
+  - Non-standard district `ရူကော` is rejected with suggestion `"မန်တုံ ခရိုင်"`.
+
+### 4.8 `Religious` (`religious`)
+- **Optional**, Myanmar Unicode only, no abbreviations (e.g. `ခရယ` is invalid).
+- **Standard Values (5)**:
+  - `ဗုဒ္ဓဘာသာ`, `ခရစ်ယာန်`, `အစ္စလာမ်`, `ဟိန္ဒူ`, `နတ်ကိုးကွယ်`
+
+---
+
+## 5. `Nationality` & `Resident Status` Dictionary Rules (196 Allowed Values)
+
+- Applies to both **`Nationality`** (`nationality`) and **`Resident Status`** (`resident_status`).
+- **Single Nationality Only (Father's Lineage Rule)**:
+  - Combination symbols `/[+\-/:=]/` (such as `ဗမာ+ရှမ်း` or `တအာင်း/ရှမ်း`) are **strictly forbidden**.
+  - Must enter a **single nationality following the father's nationality** (`ဖခင်၏ လူမျိုးအတိုင်း လူမျိုးတစ်ခုတည်းသာ ဖြည့်သွင်းပါ`).
+- **No Abbreviations**: e.g. `တအ`, `ကရ` are rejected and suggest `တအာင်း`, `ကရင်`.
+- **Closest-Match Suggestions**: Non-standard inputs (such as `နီပေါ`, `သျှမ်း`, `မြန်မာ`, `လီရှော`, or typos) are rejected with `"Did you mean ...?"` suggestions.
+
+### Complete Allowed `DICTS.nationalities` List (196 Entries)
+
+#### Core & Additional Nationalities
+`တအာင်း`, `တရုတ်`, `ကုလား`, `ပြည်နယ်ခြားသား`, `မုန်းဝန်း`, `မုန်းဝန်း (ဗမာ)`, `မုန်းဝန်း(ဗမာ)`, `ခိုလုံလီဆူ`, `ခိုလုံလီရှော`, `ဂေါ်ရခါး`, `နီပေါလ်`, `အိန္ဒိယ`, `ဘင်္ဂါလီ`, `ပါကစ္စတန်`, `ဘင်္ဂလားဒေ့ရှ်`, `ပန်ချာပီ`
+
+#### ၁။ ကချင်မျိုးနွယ်စု
+`ကချင်`, `တရုမ်း`, `ဒလောင်`, `ဂျိန်းဖော`, `ဂေါ်ရီ`, `ခခု`, `ဒူလင်း`, `မရူ (လော်ဝေါ်)`, `မရူ`, `လော်ဝေါ်`, `ရဝမ်`, `လရှီ (လချိတ်)`, `လရှီ`, `လချိတ်`, `အဇီး (ဇိုင်ဝါး)`, `အဇီး`, `ဇိုင်ဝါး`, `လီဆူ`
+
+#### ၂။ ကယားမျိုးနွယ်စု
+`ကယား`, `ဇယိမ်း`, `ကယန်း (ပဒေါင်)`, `ကယန်း`, `ပဒေါင်`, `ဂေခို`, `ဂေဘား`, `ပရဲ (ကယော)`, `ပရဲ`, `ကယော`, `မနုမနော`, `ယင်းတလဲ`, `ယင်းဘော်`
+
+#### ၃။ ကရင်မျိုးနွယ်စု
+`ကရင်`, `ကရင်ဖြူ`, `ပလေကီး (ပလေချီး)`, `ပလေကီး`, `ပလေချီး`, `မွန်ကရင် (စာဖြူ)`, `မွန်ကရင်`, `စာဖြူ`, `စကောကရင်`, `တလှေပွား`, `ပကူး`, `ဘွဲ`, `မောနေပွား`, `မိုးပွား`, `ရှူး (ပိုးကရင်)`, `ရှူး`, `ပိုးကရင်`
+
+#### ၄။ ချင်းမျိုးနွယ်စု
+`ချင်း`, `မယ်တိုင် (ကသည်း)`, `မယ်တိုင်`, `ကသည်း`, `ဆလိုင်း`, `ကလင်တော (လူရှေ)`, `ကလင်တော`, `လူရှေ`, `ခမီ`, `အဝခမီ`, `ခေါနိုး`, `ခေါင်စို`, `ခေါင်ဆိုင်ချင်း`, `ခွာဆင်းမ်`, `ခွန်လီ (ခေါ်) ဆင်မ်`, `ခွန်လီ`, `ဆင်မ်`, `ဂန်တဲ့`, `ဂွေးတဲ`, `ငွန်း`, `ဆီစာန်`, `ဆင်တန်`, `ဆိုင်းဇန်`, `ဇာဟောင်`, `ဇိုတုံး`, `ဇိုဖေ`, `ဇို`, `ဇန်ညှပ်`, `တပေါင်`, `တီးတိန် (တဲဒင်မ်)`, `တီးတိန်`, `တဲဒင်မ်`, `တေဇန်`, `တိုင်ချွန်း`, `သဒို`, `တောရ်`, `ဒင်မ်`, `ဒိုင် (ယင်ဒူး)`, `ဒိုင်`, `ယင်ဒူး`, `နာဂ`, `တန်ဒူး`, `မာရင်`, `ပနမ်း`, `မကန်း`, `မတူ`, `မီရမ် (ခေါ်) မရာ`, `မီရမ်`, `မရာ`, `မီအဲ`, `မွင်း`, `လူရှိုင်း (လူရှေ)`, `လူရှိုင်း`, `လေးမြို့`, `လင်တဲ`, `လောက်ထူ`, `လိုင်`, `လိုင်ဇို`, `ဝါကင်းမ် (မရို)`, `ဝါကင်းမ်`, `မရို`, `ဟွာလ်ငို`, `အနူး`, `အနန်`, `အူပူ`, `လျင်းတု`, `အရှိုချင်း (မြေပြန့်)`, `အရှိုချင်း`, `ရောင်ထု`
+
+#### ၅။ ဗမာမျိုးနွယ်စု
+`ဗမာ`, `ထားဝယ်`, `မြိတ်`, `ယော`, `ရဘိန်း`, `ကဒူး`, `ကနန်း`, `ဆလုံ`, `ဖွန်း (ဖုန်း)`, `ဖွန်း`, `ဖုန်း`
+
+#### ၆။ မွန်မျိုးနွယ်စု
+`မွန်`
+
+#### ၇။ ရခိုင်မျိုးနွယ်စု
+`ရခိုင်`, `ကမန်`, `ဒိုင်းနက်`, `မရမာကြီး`, `မြို`, `သက်` *(Note: `ခမီ` is shared with Section 4 above)*
+
+#### ၈။ ရှမ်းမျိုးနွယ်စု
+`ရှမ်း`, `ယွန်း (လာအို)`, `ယွန်း`, `လာအို`, `ကွီ`, `ဖျင်`, `ယောင်`, `ဓနော`, `ပလေး`, `အင်`, `စုံ (ဆံ)`, `စုံ`, `ဆံ`, `ခမူ`, `ကော် (အခါအီကော)`, `ကော်`, `အခါအီကော`, `အခါ`, `အီကော`, `ကိုးကန့်`, `ခန္တီးရှမ်း`, `ဂုံ (ခွန်)`, `ဂုံ`, `ခွန်`, `တောင်ရိုး`, `ဓနု`, `ပလောင်`, `မြောင်ဇီး`, `ယင်းကျား`, `ယင်းနက်`, `ရှမ်းကလေး`, `ရှမ်းကြီး`, `လားဟူ`, `အင်းသား`, `အိုက်ဆွယ်`, `ပအိုဝ်း (တောင်သူ)`, `ပအိုဝ်း`, `တောင်သူ`, `တိုင်းလွယ်`, `တိုင်းလျမ်`, `တိုင်းလုံ`, `တိုင်းလေ့`, `မိုင်းသာ`, `မောရှမ်း`, `ဝ`
+
+---
+
+## 6. `Household Relationship` Dictionary Rules (234 Allowed Values)
+
+- **Required** on every row (`household_relationship`).
+- Must exactly match one of the **234** allowed values below.
+- Colloquial variants or typos (such as `အိမ်ထောင်ဦးစီး`, `အဖေ`, `အမေ`, `အကို`, `မမ`, `ဖိုးဖိုး`, `ဖွားဖွား`, `သားကြီး`, `ဆွေမျိုး`, `ဧည့်သည်`, or missing spaces) are rejected with `"Did you mean ...?"` suggestions pointing to the nearest standard term.
+
+### Complete Allowed `DICTS.relationships` List (234 Entries)
+
+#### ၁။ အခြေခံ မိသားစုနှင့် မျိုးဆက် (Core Family & Descendants)
+`ဦးစီး`, `ဇနီး`, `ခင်ပွန်း`, `သား`, `သမီး`, `မြေး`, `မြစ်`, `ဖခင်`, `မိခင်`, `အဘိုး`, `အဘွား`, `အစ်ကို`, `အစ်မ`, `ညီ`, `မောင်`, `ညီမ`
+
+#### ၂။ ချွေးမ၊ သားမက်နှင့် မြေး/မြစ်/တူ အိမ်ထောင်ဖက်များ (Spouses of Descendants & Relatives)
+`ချွေးမ`, `သားမက်`, `မြေးချွေးမ`, `မြေးသားမက်`, `မြစ်ချွေးမ`, `မြစ်သားမက်`, `မြေးချွေးမဝမ်းကွဲ`, `မြေးသားမက်ဝမ်းကွဲ`, `တူချွေးမ`, `တူသားမက်`, `တူချွေးမဝမ်းကွဲ`, `တူသားမက်ဝမ်းကွဲ`
+
+#### ၃။ ယောက္ခမ၊ ယောက်ဖ၊ ခယ်မနှင့် အိမ်ထောင်ဖက်ဘက် ဆွေမျိုးများ (In-Laws)
+`ယောက္ခထီး`, `ယောက္ခမ`, `ပထွေးယောက္ခထီး`, `မိထွေးယောက္ခမ`, `ယောက်ဖ`, `ခယ်မ`, `မရီး`, `ညီမရီး`, `ညီ၏ဇနီး`, `ခဲအို`, `မတ်`, `ညီမခင်ပွန်း`, `ယောင်းမ`, `မယားညီအစ်ကို`, `လင်ညီအစ်မ`, `ခမည်းခမက်`
+
+#### ၄။ ဦးလေး၊ အဒေါ်၊ တူ၊ တူမနှင့် ဝမ်းကွဲများ (Aunts, Uncles, Nieces, Nephews & Cousins)
+`ဦးလေး`, `အဒေါ်`, `တူ`, `တူမ`, `ဝမ်းကွဲ`, `အစ်ကိုဝမ်းကွဲ`, `အစ်မဝမ်းကွဲ`, `ညီဝမ်းကွဲ`, `မောင်ဝမ်းကွဲ`, `ညီမဝမ်းကွဲ`, `အစ်ကို နှစ်ဝမ်းကွဲ`, `အစ်ကို သုံးဝမ်းကွဲ`, `အစ်မ နှစ်ဝမ်းကွဲ`, `အစ်မ သုံးဝမ်းကွဲ`, `ညီ နှစ်ဝမ်းကွဲ`, `ညီ သုံးဝမ်းကွဲ`, `မောင် နှစ်ဝမ်းကွဲ`, `မောင် သုံးဝမ်းကွဲ`, `ညီမ နှစ်ဝမ်းကွဲ`, `ညီမ သုံးဝမ်းကွဲ`
+
+#### ၅။ မွေးစား မိသားစု (Adoptive Family)
+`မွေးစားဖခင်`, `မွေးစားမိခင်`, `မွေးစားသား`, `မွေးစားသမီး`, `မွေးစားအစ်ကို`, `မွေးစားအစ်မ`, `မွေးစားညီ`, `မွေးစားမောင်`, `မွေးစားညီမ`, `မွေးစားမြေး`, `မွေးစားချွေးမ`, `မွေးစားသားမက်`, `မွေးစားတူ`, `မွေးစားတူမ`, `မွေးစားအဘိုး`, `မွေးစားအဘွား`
+
+#### ၆။ ပထွေး၊ မိထွေး၊ မယားပါနှင့် လင်ပါ (Step-Family)
+`ပထွေး`, `မိထွေး`, `မယားပါသား`, `မယားပါသမီး`, `မယားပါမြေး`, `မယားပါချွေးမ`, `မယားပါသားမက်`, `လင်ပါသား`, `လင်ပါသမီး`, `လင်ပါမြေး`, `လင်ပါချွေးမ`, `လင်ပါသားမက်`, `ပထွေးပါအစ်ကို`, `ပထွေးပါအစ်မ`, `ပထွေးပါညီ`, `ပထွေးပါမောင်`, `ပထွေးပါညီမ`, `မိထွေးပါအစ်ကို`, `မိထွေးပါအစ်မ`, `မိထွေးပါညီ`, `မိထွေးပါမောင်`, `မိထွေးပါညီမ`
+
+#### ၇။ ပထမ / ဒုတိယ / တတိယ အိမ်ထောင် (Marriage Order)
+- **ပ-အိမ်ထောင်**: `ပ-အိမ်ထောင် ဇနီး`, `ပ-အိမ်ထောင် ခင်ပွန်း`, `ပ-အိမ်ထောင် သား`, `ပ-အိမ်ထောင် သမီး`, `ပ-အိမ်ထောင် ချွေးမ`, `ပ-အိမ်ထောင် သားမက်`, `ပ-အိမ်ထောင် မြေး`, `ပ-အိမ်ထောင် မယားပါသား`, `ပ-အိမ်ထောင် မယားပါသမီး`, `ပ-အိမ်ထောင် လင်ပါသား`, `ပ-အိမ်ထောင် လင်ပါသမီး`
+- **ဒု-အိမ်ထောင်**: `ဒု-အိမ်ထောင် ဇနီး`, `ဒု-အိမ်ထောင် ခင်ပွန်း`, `ဒု-အိမ်ထောင် သား`, `ဒု-အိမ်ထောင် သမီး`, `ဒု-အိမ်ထောင် ချွေးမ`, `ဒု-အိမ်ထောင် သားမက်`, `ဒု-အိမ်ထောင် မြေး`, `ဒု-အိမ်ထောင် မယားပါသား`, `ဒု-အိမ်ထောင် မယားပါသမီး`, `ဒု-အိမ်ထောင် လင်ပါသား`, `ဒု-အိမ်ထောင် လင်ပါသမီး`
+- **တ-အိမ်ထောင်**: `တ-အိမ်ထောင် ဇနီး`, `တ-အိမ်ထောင် ခင်ပွန်း`, `တ-အိမ်ထောင် သား`, `တ-အိမ်ထောင် သမီး`, `တ-အိမ်ထောင် ချွေးမ`, `တ-အိမ်ထောင် သားမက်`, `တ-အိမ်ထောင် မြေး`
+
+#### ၈။ ချွေးမ၊ သားမက်၊ ဇနီး/ခင်ပွန်း နှင့် မြေးချွေးမ/မြေးသားမက်ဘက်မှ တစ်ဆင့်ခံ ဆွေမျိုးများ (Extended In-Law Relatives)
+- **ချွေးမဘက်မှ**: `ချွေးမ၏ အစ်ကို`, `ချွေးမ၏ မောင်`, `ချွေးမ၏ အစ်မ`, `ချွေးမ၏ ညီမ`, `ချွေးမ၏ ဖခင်`, `ချွေးမ၏ မိခင်`, `ချွေးမ၏ တူ`, `ချွေးမ၏ တူမ`, `ချွေးမ၏ ဦးလေး`, `ချွေးမ၏ အဒေါ်`
+- **သားမက်ဘက်မှ**: `သားမက်၏ အစ်ကို`, `သားမက်၏ ညီ`, `သားမက်၏ အစ်မ`, `သားမက်၏ ညီမ`, `သားမက်၏ ဖခင်`, `သားမက်၏ မိခင်`, `သားမက်၏ တူ`, `သားမက်၏ တူမ`, `သားမက်၏ ဦးလေး`, `သားမက်၏ အဒေါ်`
+- **ဇနီး / ခင်ပွန်းဘက်မှ**: `ယောက်ဖ၏ ဇနီး`, `မရီး၏ ခင်ပွန်း`, `ခယ်မ၏ ခင်ပွန်း`, `မတ်၏ ဇနီး`, `ယောင်းမ၏ ခင်ပွန်း`, `ဇနီး၏ တူ`, `ဇနီး၏ တူမ`, `ခင်ပွန်း၏ တူ`, `ခင်ပွန်း၏ တူမ`, `ဇနီး၏ ဦးလေး`, `ဇနီး၏ အဒေါ်`, `ခင်ပွန်း၏ ဦးလေး`, `ခင်ပွန်း၏ အဒေါ်`, `ဇနီး၏ အဘိုး`, `ဇနီး၏ အဘွား`, `ခင်ပွန်း၏ အဘိုး`, `ခင်ပွန်း၏ အဘွား`
+- **မရီး / ခဲအို / ယောင်းမဘက်မှ**: `မရီး၏ မောင်`, `မရီး၏ အစ်ကို`, `မရီး၏ ညီမ`, `မရီး၏ အစ်မ`, `မရီး၏ ဖခင်`, `မရီး၏ မိခင်`, `ခဲအို၏ ညီ`, `ခဲအို၏ အစ်ကို`, `ခဲအို၏ ညီမ`, `ခဲအို၏ အစ်မ`, `ခဲအို၏ ဖခင်`, `ခဲအို၏ မိခင်`, `ယောင်းမ၏ အစ်ကို`, `ယောင်းမ၏ မောင်`, `ယောင်းမ၏ ညီမ`, `ယောင်းမ၏ အစ်မ`
+- **မြေးချွေးမ / မြေးသားမက်ဘက်မှ**: `မြေးချွေးမ၏ အစ်ကို`, `မြေးချွေးမ၏ မောင်`, `မြေးချွေးမ၏ အစ်မ`, `မြေးချွေးမ၏ ညီမ`, `မြေးချွေးမ၏ ဖခင်`, `မြေးချွေးမ၏ မိခင်`, `မြေးသားမက်၏ အစ်ကို`, `မြေးသားမက်၏ ညီ`, `မြေးသားမက်၏ အစ်မ`, `မြေးသားမက်၏ ညီမ`, `မြေးသားမက်၏ ဖခင်`, `မြေးသားမက်၏ မိခင်`
+
+#### ၉။ မအေတူဖအေကွဲ / ဖအေတူမအေကွဲ ဆွေမျိုးများ (Half-Sibling Relatives)
+- **ညီအစ်ကိုမောင်နှမများ**: `မအေတူဖအေကွဲ အစ်ကို`, `မအေတူဖအေကွဲ အစ်မ`, `မအေတူဖအေကွဲ ညီ`, `မအေတူဖအေကွဲ မောင်`, `မအေတူဖအေကွဲ ညီမ`, `ဖအေတူမအေကွဲ အစ်ကို`, `ဖအေတူမအေကွဲ အစ်မ`, `ဖအေတူမအေကွဲ ညီ`, `ဖအေတူမအေကွဲ မောင်`, `ဖအေတူမအေကွဲ ညီမ`
+- **တူ / တူမများ**: `မအေတူဖအေကွဲ တူ`, `မအေတူဖအေကွဲ တူမ`, `ဖအေတူမအေကွဲ တူ`, `ဖအေတူမအေကွဲ တူမ`
+- **အိမ်ထောင်ဖက်များ**: `မအေတူဖအေကွဲ မရီး`, `မအေတူဖအေကွဲ ယောင်းမ`, `မအေတူဖအေကွဲ ခဲအို`, `မအေတူဖအေကွဲ ယောက်ဖ`, `ဖအေတူမအေကွဲ မရီး`, `ဖအေတူမအေကွဲ ယောင်းမ`, `ဖအေတူမအေကွဲ ခဲအို`, `ဖအေတူမအေကွဲ ယောက်ဖ`
+- **ဦးလေး / အဒေါ်များ**: `မအေတူဖအေကွဲ ဦးလေး`, `မအေတူဖအေကွဲ ဘကြီး`, `မအေတူဖအေကွဲ ဘထွေး`, `မအေတူဖအေကွဲ ဦးရီး`, `မအေတူဖအေကွဲ အဒေါ်`, `မအေတူဖအေကွဲ ကြီးတော်`, `မအေတူဖအေကွဲ ဒေါ်လေး`, `ဖအေတူမအေကွဲ ဦးလေး`, `ဖအေတူမအေကွဲ ဘကြီး`, `ဖအေတူမအေကွဲ ဘထွေး`, `ဖအေတူမအေကွဲ ဦးရီး`, `ဖအေတူမအေကွဲ အဒေါ်`, `ဖအေတူမအေကွဲ ကြီးတော်`, `ဖအေတူမအေကွဲ ဒေါ်လေး`
+
+#### ၁၀။ အခြား (Other)
+`အခြားဆွေမျိုး`, `မှီခို`
+
+---
+
+## 7. Verified Output & File Naming Standard
+
+A file is eligible for **Verified Export** (`isAllClean = true`) **only when**:
+1. `errors.length === 0`
+2. `warnings.length === 0`
+3. `sheetNames.length <= 1` (`!hasMultipleSheets`)
+
+### Verified File Naming Convention
+```text
+<Ward / Village / Group> - <Township> - <District> - <YYYY-MM-DD> - Verified.xlsx
+```
+- Example: `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု - နမ္မတူ မြို့နယ် - မန်တုံ ခရိုင် - 2026-12-14 - Verified.xlsx`
+- Styled `.xlsx` output uses `Pyidaungsu` font, systematic column widths, alternating household group shading, frozen header row, center-aligned date/gender/ID/house-no columns, and left-aligned text columns.

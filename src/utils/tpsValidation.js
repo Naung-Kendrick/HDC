@@ -229,6 +229,7 @@ export const validateDateOfBirth = (text) => {
 const MYANMAR_SYLLABLE_PAT = /[\u1000-\u1021\u1023-\u1027\u1029\u102A\u103F\u1040-\u1049\u104E](\u1039[\u1000-\u1021]|[\u103B-\u103E\u105A-\u105D])*\u103A?[\u1037\u1038]?/g;
 
 export const DICTS = {
+  genders: ['က', 'ကျား', 'မ'],
   religions: ['ဗုဒ္ဓဘာသာ', 'ခရစ်ယာန်', 'အစ္စလာမ်', 'ဟိန္ဒူ', 'နတ်ကိုးကွယ်'],
   nationalities: [
     'တအာင်း', 'ဗမာ', 'ရှမ်း', 'ကချင်', 'ကရင်', 'ချင်း', 'မွန်', 'ရခိုင်',
@@ -943,6 +944,16 @@ const detectWardVillageGroupType = (value) => {
   return 'unknown';
 };
 
+export const validateGender = (value) => {
+  if (value === null || value === undefined) return null;
+  const str = String(value).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  if (str === '') return null;
+  if (!DICTS.genders.includes(str)) {
+    return `ကျား/မ အကွက်တွင် "${str}" သည် ခွင့်ပြုထားသော စာလုံးမဟုတ်ပါ — "က"၊ "ကျား" သို့မဟုတ် "မ" တစ်ခုတည်းသာ ဖြည့်သွင်းရပါမည် (Only "က", "ကျား", or "မ" is allowed)`;
+  }
+  return null;
+};
+
 export const validateWardVillageGroup = (value) => {
   if (!value || typeof value !== 'string' || value.trim() === '') return 'ရပ်ကွက်/ရွာ/အုပ်စု မဖြစ်မနေလိုအပ်ပါသည်';
   const raw = value.trim();
@@ -1189,6 +1200,7 @@ export const processData = (rawData, meta = {}) => {
     // ── Zawgyi / Non-Unicode font check (strict verification, no auto-conversion) ──
     const ZAWGYI_CHECK_FIELDS = [
       { key: 'household_no', label: 'အိမ်ထောင်စုနံပါတ်' },
+      { key: 'gender', label: 'ကျား/မ' },
       ...MYANMAR_FIELDS,
       { key: 'previous_id_no', label: 'ယခင်အမှတ်စဉ်' },
       { key: 'house_no', label: 'အိမ်နံပါတ်' },
@@ -1238,6 +1250,14 @@ export const processData = (rawData, meta = {}) => {
 
     const dobError = validateDateOfBirth(parsedRow.date_of_birth);
     if (dobError) spellingIssues.push({ field: 'မွေးသက္ကရာဇ်', value: parsedRow.date_of_birth, issue: dobError });
+
+    if (!zawgyiFields.has('gender')) {
+      const genderError = validateGender(parsedRow.gender);
+      if (genderError) {
+        spellingIssues.push({ field: 'ကျား/မ', value: parsedRow.gender, issue: genderError });
+        hasCriticalError = true;
+      }
+    }
 
     const wardError = validateWardVillageGroup(parsedRow.ward_village_group);
     if (wardError) spellingIssues.push({ field: 'ရပ်ကွက်/ရွာ/အုပ်စု', value: parsedRow.ward_village_group, issue: wardError });
