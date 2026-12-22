@@ -148,7 +148,7 @@ Your downloaded `.xlsx` file contains:
 ## Need Help? - အကူအညီလိုပါက
 
 **Developed by**: Mai Naung Naung & Mai Nay Lin  
-**Version**: v1.0  
+**Version**: v2.0  
 **Website**: https://github.com/Naung-Kendrick/HDC
 
 ---

@@ -314,8 +314,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
    - **Duplicate Person (`Name` + `Date of birth` + `Father's Name`, with `Mother's Name` Fallback)**:
      - Primary key: `Name + normalized DOB + Father's Name` when all 3 are non-empty — flags all conflicting rows.
      - Fallback key: `Name + normalized DOB + Mother's Name` when 2+ rows match AND at least one row has a blank `Father's Name` — flags conflicting pairs not already caught by the primary check without duplicate messages.
-3. **Age & Family Logic Checks (Warnings — non-blocking, computed from exact calendar age vs. today)**
-   - **Child vs. Head / Spouse Age Gap (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags biological children (`သား`, `သမီး`) who are older than / same age as `ဦးစီး` or `ဇနီး`/`ခင်ပွန်း`, or whose age gap is `< 12` years.
+3. **Age & Family Logic Checks (Hard Errors, computed from exact calendar age vs. today)**
    - **Parent / Grandparent vs. Head Age Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` who are `<= headAge` or `< 12` years older than `ဦးစီး`, and `အဘိုး`/`အဘွား` who are `<= headAge` or `< 24` years older than `ဦးစီး`.
    - **Underage Head or Spouse (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဦးစီး`, `ဇနီး`, or `ခင်ပွန်း` aged `< 15`.
    - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` or `> 30`.

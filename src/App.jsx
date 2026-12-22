@@ -59,7 +59,7 @@ function App() {
                   HDC
                 </span>
                 <span className="text-[10px] font-mono font-medium text-[#4B5563] bg-[#F3F4F6] border border-[#E5E7EB] px-1.5 py-0.5 leading-none">
-                  v1.0
+                  v2.0
                 </span>
               </div>
               <p className="text-[11px] sm:text-[12px] text-[#4B5563] truncate mt-0.5">

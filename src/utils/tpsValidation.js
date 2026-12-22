@@ -2050,35 +2050,9 @@ export const processData = (rawData, meta = {}) => {
       );
     }
 
-    // Household-level Age & Family Logic Warnings (2a & 2b)
-    const spouses = members.filter((m) => m.rawRel === 'ဇနီး' || m.rawRel === 'ခင်ပွန်း');
-    const children = members.filter((m) => m.rawRel === 'သား' || m.rawRel === 'သမီး');
+    // Household-level Age & Family Logic Checks (2b: Parent / Grandparent vs. Head)
     const parents = members.filter((m) => m.rawRel === 'ဖခင်' || m.rawRel === 'မိခင်');
     const grandparents = members.filter((m) => m.rawRel === 'အဘိုး' || m.rawRel === 'အဘွား');
-
-    // 2a: Child vs. Head / Spouse Age Gap
-    const parentAnchors = [...heads, ...spouses].filter((p) => p.ageYears !== null);
-    for (const child of children) {
-      if (child.ageYears === null) continue;
-      for (const anchor of parentAnchors) {
-        const diff = anchor.ageYears - child.ageYears;
-        if (child.ageYears >= anchor.ageYears || diff < 12) {
-          const childAgeMm = arabicToMyanmarDigits(child.ageYears);
-          const anchorAgeMm = arabicToMyanmarDigits(anchor.ageYears);
-          const msg =
-            child.ageYears >= anchor.ageYears
-              ? `${child.rawRel} အသက် (${childAgeMm} နှစ်) သည် ${anchor.rawRel} (Row ${anchor.rowNumber}) အသက် (${anchorAgeMm} နှစ်) ထက် ကြီးနေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Child age ${child.ageYears} >= ${anchor.rawRel} age ${anchor.ageYears} at Row ${anchor.rowNumber})`
-              : `${child.rawRel} အသက် (${childAgeMm} နှစ်) သည် ${anchor.rawRel} (Row ${anchor.rowNumber}) အသက် (${anchorAgeMm} နှစ်) နှင့် အသက်ကွာခြားချက် ၁၂ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Age gap between child age ${child.ageYears} and ${anchor.rawRel} age ${anchor.ageYears} at Row ${anchor.rowNumber} is under 12 years)`;
-          addRowError(
-            child.rowNumber,
-            child.data,
-            'အသက် နှင့် တော်စပ်ပုံ',
-            `${child.rawRel} (${childAgeMm} နှစ်)`,
-            msg
-          );
-        }
-      }
-    }
 
     // 2b: Parent / Grandparent vs. Head Age Logic
     for (const head of heads) {
