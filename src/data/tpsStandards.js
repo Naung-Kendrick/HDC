@@ -146,6 +146,7 @@ export const TPS_STANDARD_GROUPS = [
       { num: 3, text: 'No နှင့် - ကြား ၊ - နှင့် English ဂဏန်း ကြားတို့တွင် Space bar (ခေါ်) တစ်ကွက်ကျ ရမည်။' },
       { num: 4, text: "Ta'ang Land ID (တအာင်းပြည် သက်သေခံ ကဒ်ပြား) ကို English နံပါတ် သုံးခြင်းမှ လွဲ၍ အားလုံးကို မြန်မာ လိုသာ ရိုက်နှိပ်ဖြည့်သွင်းရမည်။" },
       { num: 5, text: "Ta'ang Land ID ကဒ် မပြုလုပ်ရသေးသော နေရာတွင် ID Card နံပါတ်ကို အလွတ်ထားနိုင်ပါသည် (တစ်ဦးချင်းနှင့် အိမ်ထောင်စုအလိုက် Optional) — ဖြည့်သွင်းပါက ဂဏန်း ၁၅ မှ ၁၉ လုံးအပြည့်သာ လက်ခံပါသည်။ (Optional per person and per household; when filled, full 15–19 digits required, no short prefix-only codes like No - 01003 ❌)" },
+      { num: 34, text: "Ta'ang Land ID အတွင်းရှိ မွေးသက္ကရာဇ်ဂဏန်း (ရှေ့ဂဏန်း ၅ လုံးနောက်ရှိ ၆–၈ လုံး၊ အနောက်တွင် serial ၄–၆ လုံး) သည် Date of birth ကော်လံနှင့် မဖြစ်မနေ ကိုက်ညီရပါမည် — မကိုက်ညီပါက Hard Error အဖြစ် ပယ်ချပါမည်။ (DOB encoded in Ta'ang Land ID after the first 5 digits must match the Date of birth column, followed by a 4–6 digit serial.)" },
     ],
   },
   {

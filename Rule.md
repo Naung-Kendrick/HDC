@@ -141,6 +141,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 - **Exact Prefix** (when provided): Must begin with `"No - "` (`N`, `o`, space, `-`, space).
 - **Digits**: Remainder must be **English digits only** (`/^[0-9]+$/`), with length **15 to 19 digits** (`numericPart.length >= 15 && numericPart.length <= 19`).
 - **Strict Duplicate Prevention (Hard Error)**: Any duplicate `Ta'ang Land ID No.` across the file — even with differing spacing, hyphens, prefix formatting, or Myanmar/English digits (e.g. `No - 0100311101959001616`, `No-0100311101959001616`, `No - 01003 11101959 001616`, `0100311101959001616`) — is canonicalized via `getCanonicalTaangLandIdKey()`, rejected as a **Hard Error** on every conflicting row, surfaced in the grouped **Duplicate Ta'ang Land ID Finder** UI panel, and exported to a dedicated `Duplicate Taang Land ID` sheet in the Error Report.
+- **DOB Cross-Validation (Hard Error — `validateTaangLandIdDobMatch`)**: After skipping the first 5 digits (no township prefix validation), verifies the embedded 6–8 digit DOB (`d`/`dd` + `m`/`mm` + `yyyy`, padded or unpadded) matches the row's `Date of birth` column and is followed by a 4–6 digit serial (`<5 ignored digits><6-8 digit DOB><4-6 digit serial>`). Any year/month/day mismatch or invalid trailing serial length fails as a **Hard Error** (`တအာင်းပြည်မြေအမှတ် နှင့် မွေးသက္ကရာဇ်`).
 - **Example**: `No - 01001412000123456`
 
 ### 4.4 `Previous ID No.` (`previous_id_no`)
