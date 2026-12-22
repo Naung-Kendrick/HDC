@@ -12,8 +12,16 @@ export const FILE_REQUIREMENTS = [
     en: 'Clear all errors and do not leave incomplete or unfinished rows',
   },
   {
-    mm: 'ဒေတာ၏ ပထမဆုံးစာတန်း (First row) တွင် အိမ်ထောင်စုနံပါတ် (ဥပမာ - ကောင်းတပ်-၁) မဖြစ်မနေ ပါရှိရမည်',
-    en: 'First data row must contain Household No. (e.g., ကောင်းတပ်-၁)',
+    mm: 'Excel တွင် Merge Cells လုံးဝမပါရ — တွေ့ရှိပါက စစ်ဆေးမှု မအောင်မြင်ပါ',
+    en: 'No merged cells allowed in Excel (auto-rejected)',
+  },
+  {
+    mm: 'ဒေတာ၏ ပထမဆုံးစာတန်း နှင့် အိမ်ထောင်ဦးစီး (ဦးစီး) တိုင်းတွင် အိမ်ထောင်စုနံပါတ် (ဥပမာ - ကောင်းတပ်-၁) မဖြစ်မနေ ပါရှိရမည်',
+    en: 'First data row and every "ဦးစီး" row must explicitly contain Household No. (no carry-forward)',
+  },
+  {
+    mm: 'ဖိုင်တစ်ဖိုင်တွင် ခရိုင်တစ်ခု နှင့် မြို့နယ်တစ်ခုတည်းသာ ပါဝင်ရမည်',
+    en: 'One District and one Township per file',
   },
 ];
 
@@ -39,8 +47,12 @@ export const DO_RULES = [
     en: 'Verify household numbers (e.g., ကောင်းတပ်-၁)',
   },
   {
-    mm: "Ta'ang Land ID နံပါတ်ကို English နံပါတ်ဖြင့် ဖြည့်သွင်းရာတွင် ( No - 01001412000123456 ) အတိုင်း ရိုက်သွင်းရန်",
-    en: 'Enter Ta\'ang Land ID in English digits with "No - " prefix',
+    mm: "Ta'ang Land ID နံပါတ်ကို English နံပါတ်ဖြင့် ဂဏန်း ၁၅ မှ ၁၉ လုံး ( No - 01001412000123456 ) အတိုင်း ရိုက်သွင်းရန်",
+    en: 'Enter full 15–19 digit Ta\'ang Land ID in English digits with "No - " prefix',
+  },
+  {
+    mm: 'လူမျိုး (Nationality) နှင့် ဘာသာ (Religious) ကို မဖြစ်မနေ ဖြည့်သွင်းရန် (ဘာသာ: ဗုဒ္ဓ၊ ခရစ်ယာန်၊ အစ္စလာမ်၊ ဟိန္ဒူ၊ နတ်)',
+    en: 'Nationality and Religious are required (Religions: ဗုဒ္ဓ, ခရစ်ယာန်, အစ္စလာမ်, ဟိန္ဒူ, နတ်)',
   },
   {
     mm: 'ရပ်ကွက် ၊ ရွာ နှင့် အုပ်စု အကွက်များနောက်တွင် "ရပ်ကွက်" ၊ "ရွာ" ၊ "အုပ်စု" မဖြစ်မနေ ထည့်ပေးရန်',
@@ -49,6 +61,10 @@ export const DO_RULES = [
   {
     mm: 'မြို့နယ် နှင့် ခရိုင် နောက်တွင် "မြို့နယ်" ၊ "ခရိုင်" မဖြစ်မနေ ထည့်ပေးရန် (ဥပမာ - နမ္မတူ မြို့နယ် ၊ မန်တုံ ခရိုင်)',
     en: 'Always append "မြို့နယ်" and "ခရိုင်" to Township and District',
+  },
+  {
+    mm: 'Verified Excel ထုတ်ယူရာတွင် မမြင်ရသော Zero-Width Character များကို အလိုအလျောက် ရှင်းလင်းပေးပါမည်',
+    en: 'Invisible zero-width/NBSP characters are automatically stripped on Verified export',
   },
 ];
 
@@ -86,8 +102,20 @@ export const DONT_RULES = [
     en: 'Do not merge cells in Excel',
   },
   {
-    mm: 'ဒေတာအချက်အလက်များကို ထပ်ခါတလဲလဲ (နှစ်ခါ) မထည့်ရ',
-    en: 'Do not enter duplicate entries',
+    mm: 'ဒေတာအချက်အလက်များ၊ Ta\'ang Land ID၊ Previous ID နှင့် လူပုဂ္ဂိုလ် (အမည်+မွေးသက္ကရာဇ်+အဖေအမည်) များကို ထပ်ခါတလဲလဲ မထည့်ရ',
+    en: 'Do not enter duplicate Ta\'ang Land IDs, Previous IDs, or persons (Name + DOB + Father\'s Name)',
+  },
+  {
+    mm: 'အိမ်ထောင်စုတစ်ခုတွင် ဦးစီး ၁ ဦးထက်ပိုခြင်း/မပါခြင်း နှင့် အိမ်ထောင်စုနံပါတ် ကြားခံထပ်ခြင်း မဖြစ်ရ',
+    en: 'No 0 or 2+ "ဦးစီး" per household, and no non-contiguous duplicate Household No.',
+  },
+  {
+    mm: 'အနာဂတ် မွေးသက္ကရာဇ် သို့မဟုတ် ဖြည့်သွင်းရက်စွဲထက် နောက်ကျသော မွေးသက္ကရာဇ် မထည့်ရ',
+    en: 'No future Date of Birth, and DOB cannot be after Submission Date',
+  },
+  {
+    mm: 'ကျား/မ နှင့် တော်စပ်ပုံ ဆန့်ကျင်ဘက် မှားယွင်းခြင်း (ဥပမာ - ခင်ပွန်း + မ၊ ဇနီး + ကျား) မဖြစ်ရ',
+    en: 'Gender must match male-only/female-only Household Relationships',
   },
 ];
 
@@ -97,6 +125,8 @@ export const FIELD_CHECKLIST = [
   { mm: 'မွေးသက္ကရာဇ်', en: 'Date of birth', level: 'required', example: '၁၅.၀၆.၁၉၈၅' },
   { mm: 'ကျား/မ', en: 'Gender', level: 'required', example: 'က / ကျား / မ' },
   { mm: 'တော်စပ်ပုံ', en: 'Household Relationship', level: 'required', example: 'ဦးစီး / ဇနီး / သား' },
+  { mm: 'လူမျိုး', en: 'Nationality', level: 'required', example: 'တအာင်း (ဖခင်လူမျိုးအတိုင်း တစ်ခုတည်း)' },
+  { mm: 'ဘာသာ', en: 'Religious', level: 'required', example: 'ဗုဒ္ဓ / ခရစ်ယာန် / အစ္စလာမ် / ဟိန္ဒူ / နတ်' },
   { mm: 'ရပ်ကွက် / ကျေးရွာအုပ်စု / ကျေးရွာ', en: 'Ward / Village / Group', level: 'required', example: 'ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု' },
   { mm: 'မြို့နယ်', en: 'Township', level: 'required', example: 'နမ္မတူ မြို့နယ်' },
   { mm: 'ခရိုင်', en: 'District', level: 'required', example: 'မန်တုံ ခရိုင်' },
@@ -114,7 +144,7 @@ export const TPS_STANDARD_GROUPS = [
       { num: 2, text: "Ta'ang Land ID နံပါတ်ကို English နံပါတ်ဖြင့် ဖြည့်သွင်းရာတွင် ( No - 01001412000123456 ) ပုံစံ အတိုင်း ရိုက်သွင်းရပါမည်။" },
       { num: 3, text: 'No နှင့် - ကြား ၊ - နှင့် English ဂဏန်း ကြားတို့တွင် Space bar (ခေါ်) တစ်ကွက်ကျ ရမည်။' },
       { num: 4, text: "Ta'ang Land ID (တအာင်းပြည် သက်သေခံ ကဒ်ပြား) ကို English နံပါတ် သုံးခြင်းမှ လွဲ၍ အားလုံးကို မြန်မာ လိုသာ ရိုက်နှိပ်ဖြည့်သွင်းရမည်။" },
-      { num: 5, text: "Ta'ang Land ID ကဒ် မပြုလုပ်ရသေးသော နေရာတွင် ID Card နံပါတ်ကို ဘာမှမထည့်ထားပဲ ၊ အလွတ်ထားရမည်။ (ဥပမာ - မြို့နယ် ခရိုင်ကုဒ်သာ ရိုက်ထည့်ထားမိခြင်း No-01001 ❌)" },
+      { num: 5, text: "Ta'ang Land ID ကဒ် မပြုလုပ်ရသေးသော နေရာတွင် ID Card နံပါတ်ကို အလွတ်ထားရမည် — ဂဏန်း ၁၅ မှ ၁၉ လုံးအပြည့်သာ လက်ခံပါသည်။ (ဥပမာ - မြို့နယ်ကုဒ်အတို No - 01003 ❌)" },
     ],
   },
   {
@@ -163,6 +193,19 @@ export const TPS_STANDARD_GROUPS = [
       { num: 23, text: 'မြို့နယ် နှင့် ခရိုင် နောက်တွင်လဲ နမ္မတူ မြို့နယ် ၊ မန်တုံ ခရိုင် (မြို့နယ် နှင့် ခရိုင်) ကို မဖြစ်မနေ ထည့်ပေးရမည်။' },
     ],
   },
+  {
+    id: 'integrity',
+    titleMm: '၆။ ဖိုင်တစ်ခုလုံး နှင့် လိုင်းအချင်းချင်း စစ်ဆေးမှု စည်းမျဉ်းများ',
+    titleEn: 'Cross-Row & File-Level Integrity Rules',
+    items: [
+      { num: 24, text: 'ဦးစီး လိုင်းတိုင်းတွင် အိမ်ထောင်စုနံပါတ် အသစ် မဖြစ်မနေ ဖြည့်ရမည် (ရှေ့နံပါတ်ကို အလိုအလျောက် ဆက်မယူပါ)။ အိမ်ထောင်စုတစ်ခုလျှင် ဦးစီး (၁) ဦးတည်းသာ ရှိရမည်။ (Every "ဦးစီး" row requires an explicit Household No.; exactly 1 head per household.)' },
+      { num: 25, text: 'အိမ်ထောင်စုနံပါတ်များကို ကြားခံထပ်ခြင်း (Non-contiguous duplicate Household No.) မပြုလုပ်ရ။ အစဉ်လိုက် ကျော်သွားသော နံပါတ်များ (Sequence gaps) ကို Warning ပြပေးပါမည်။' },
+      { num: 26, text: "Ta'ang Land ID No. ထပ်ခြင်း၊ Previous ID No. ထပ်ခြင်း နှင့် လူပုဂ္ဂိုလ်ထပ်ခြင်း (Name + Date of Birth + Father's Name) များကို Error အဖြစ် ပယ်ချပါမည်။" },
+      { num: 27, text: 'ဖိုင်တစ်ဖိုင်တွင် District (၁) ခု နှင့် Township (၁) ခုတည်းသာ ပါဝင်ရမည်။ Ward/Village/Group အမည်ကွဲ သို့မဟုတ် Household No. prefix ကွဲလွဲပါက Warning ပြပေးပါမည်။' },
+      { num: 28, text: 'ကျား/မ နှင့် တော်စပ်ပုံ ကိုက်ညီရမည် (ဥပမာ - ခင်ပွန်း + မ ❌၊ ဇနီး + ကျား ❌)။ အမည်ရှေ့ဆက်နှင့် ကျား/မ မကိုက်ညီပါက Warning ပြပေးပါမည်။' },
+      { num: 29, text: 'Excel Merge Cells များကို လက်မခံပါ။ Header များကို case-insensitive (ဥပမာ - House No. / House NO.) စစ်ဆေးပြီး Verified Export တွင် zero-width character များကို အလိုအလျောက် ရှင်းလင်းပေးပါမည်။' },
+    ],
+  },
 ];
 
 export const EXPECTED_COLUMNS_SPEC = [
@@ -176,10 +219,10 @@ export const EXPECTED_COLUMNS_SPEC = [
   { header: 'Occupation', mm: 'အလုပ်အကိုင်', required: false, example: 'တောင်သူ / လက်ဖက် / NGO (Myanmar or English)' },
   { header: 'Previous ID No.', mm: 'ယခင်အမှတ်စဉ်', required: false, example: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃ / NTU-127191' },
   { header: "Ta'ang Land ID No.", mm: 'တအာင်းပြည်မြေအမှတ်', required: false, example: 'No - 01001412000123456' },
-  { header: 'Nationality', mm: 'လူမျိုး', required: false, example: 'တအာင်း' },
+  { header: 'Nationality', mm: 'လူမျိုး', required: true, example: 'တအာင်း' },
   { header: 'Resident Status', mm: 'နေထိုင်ခွင့်အဆင့်', required: false, example: 'တအာင်း' },
-  { header: 'Religious', mm: 'ဘာသာ', required: false, example: 'ဗုဒ္ဓဘာသာ' },
-  { header: 'House NO.', mm: 'အိမ်နံပါတ်', required: false, example: '၁၂ / 12 (Myanmar or English)' },
+  { header: 'Religious', mm: 'ဘာသာ', required: true, example: 'ဗုဒ္ဓ / ခရစ်ယာန် / အစ္စလာမ် / ဟိန္ဒူ / နတ်' },
+  { header: 'House NO.', mm: 'အိမ်နံပါတ်', required: false, example: '၁၂ / 12 (House No. or House NO.)' },
   { header: 'Ward / Village / Group', mm: 'ရပ်ကွက်/ရွာ/အုပ်စု', required: true, example: 'ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု' },
   { header: 'Township', mm: 'မြို့နယ်', required: true, example: 'နမ္မတူ မြို့နယ်' },
   { header: 'District', mm: 'ခရိုင်', required: true, example: 'မန်တုံ ခရိုင်' },

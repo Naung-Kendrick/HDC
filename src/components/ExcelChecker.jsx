@@ -76,6 +76,7 @@ const ExcelChecker = ({ soundEnabled = true }) => {
     try {
       let jsonData;
       let sheetNames = [];
+      let merges = [];
 
       if (file.name.toLowerCase().endsWith('.csv')) {
         const text = await file.text();
@@ -85,9 +86,10 @@ const ExcelChecker = ({ soundEnabled = true }) => {
         const parsed = await excelToJson(file);
         jsonData = parsed.jsonData;
         sheetNames = parsed.sheetNames;
+        merges = parsed.merges || [];
       }
 
-      const results = processData(jsonData, { sheetNames });
+      const results = processData(jsonData, { sheetNames, merges });
       setRawSheetData(jsonData);
       setCheckResults(results);
 
@@ -95,7 +97,9 @@ const ExcelChecker = ({ soundEnabled = true }) => {
         results.isValid &&
         results.errors.length === 0 &&
         results.warnings.length === 0 &&
-        !(results.sheetNames && results.sheetNames.length > 1);
+        !(results.sheetNames && results.sheetNames.length > 1) &&
+        !results.hasMergedCells &&
+        (results.headerAnalysis?.missingStandardHeaders?.length || 0) === 0;
       triggerFlash(isSuccess ? 'success' : 'error');
 
       if (soundEnabled) {
@@ -357,12 +361,21 @@ const ExcelChecker = ({ soundEnabled = true }) => {
           verifiedFileName={
             checkResults.isValid &&
             checkResults.errors.length === 0 &&
-            checkResults.warnings.length === 0
+            checkResults.warnings.length === 0 &&
+            !checkResults.hasMultipleSheets &&
+            !checkResults.hasMergedCells &&
+            (checkResults.headerAnalysis?.missingStandardHeaders?.length || 0) === 0
               ? buildVerifiedFileName(checkResults, fileName)
               : null
           }
           onDownloadVerified={
-            rawSheetData
+            rawSheetData &&
+            checkResults.isValid &&
+            checkResults.errors.length === 0 &&
+            checkResults.warnings.length === 0 &&
+            !checkResults.hasMultipleSheets &&
+            !checkResults.hasMergedCells &&
+            (checkResults.headerAnalysis?.missingStandardHeaders?.length || 0) === 0
               ? () => downloadVerifiedFile(rawSheetData, checkResults, fileName)
               : null
           }

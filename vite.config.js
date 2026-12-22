@@ -7,5 +7,17 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true
-  }
+  },
+  build: {
+    chunkSizeWarningLimit: 1000,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          xlsx: ['xlsx'],
+          'xlsx-style': ['xlsx-js-style'],
+          vendor: ['react', 'react-dom', 'framer-motion', 'lucide-react', 'papaparse'],
+        },
+      },
+    },
+  },
 })

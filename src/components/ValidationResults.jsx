@@ -14,9 +14,15 @@ import {
   ChevronRight,
   Info,
   RotateCcw,
+  Users,
+  Home,
+  MapPin,
 } from 'lucide-react';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
+
+const isFileLevelRow = (rowNumber) =>
+  rowNumber === 0 || rowNumber === '0' || rowNumber === 'File' || rowNumber === null || rowNumber === undefined;
 
 const getVisibleIssues = (err) => {
   const missing = new Set(err.missingFields || []);
@@ -44,14 +50,25 @@ const ValidationResults = ({
   const hasMultipleSheets = Boolean(
     checkResults.sheetNames && checkResults.sheetNames.length > 1
   );
+  const hasMergedCells = Boolean(checkResults.hasMergedCells);
+  const hasMissingColumns = Boolean(
+    checkResults.headerAnalysis &&
+      checkResults.headerAnalysis.missingStandardHeaders.length > 0
+  );
   const isAllClean =
-    checkResults.isValid && !hasErrors && !hasWarnings && !hasMultipleSheets;
+    checkResults.isValid &&
+    !hasErrors &&
+    !hasWarnings &&
+    !hasMultipleSheets &&
+    !hasMergedCells &&
+    !hasMissingColumns;
 
   const [activeTab, setActiveTab] = useState(
     hasErrors ? 'errors' : hasWarnings ? 'warnings' : 'valid'
   );
   const [searchTerm, setSearchTerm] = useState('');
   const [fieldFilter, setFieldFilter] = useState('ALL');
+  const [warningFieldFilter, setWarningFieldFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
@@ -65,12 +82,13 @@ const ValidationResults = ({
     );
     setSearchTerm('');
     setFieldFilter('ALL');
+    setWarningFieldFilter('ALL');
     setCurrentPage(1);
   }, [checkResults]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, searchTerm, fieldFilter, pageSize]);
+  }, [activeTab, searchTerm, fieldFilter, warningFieldFilter, pageSize]);
 
   const passRate = useMemo(() => {
     if (!checkResults.totalRows) return 0;
@@ -131,20 +149,44 @@ const ValidationResults = ({
     });
   }, [checkResults.errors, searchTerm, fieldFilter]);
 
+  const warningBreakdown = useMemo(() => {
+    const counts = new Map();
+    checkResults.warnings.forEach((warn) => {
+      const seen = new Set();
+      (warn.spellingIssues || []).forEach((s) => {
+        if (!seen.has(s.field)) {
+          seen.add(s.field);
+          counts.set(s.field, (counts.get(s.field) || 0) + 1);
+        }
+      });
+    });
+    return Array.from(counts.entries())
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [checkResults.warnings]);
+
   const filteredWarnings = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return checkResults.warnings.filter((warn) => {
+      if (
+        warningFieldFilter !== 'ALL' &&
+        !(warn.spellingIssues || []).some((s) => s.field === warningFieldFilter)
+      ) {
+        return false;
+      }
       if (!q) return true;
-      if (String(warn.rowNumber).includes(q)) return true;
-      if ((warn.data.name || '').toLowerCase().includes(q)) return true;
-      return warn.spellingIssues.some(
+      const rowBadge = isFileLevelRow(warn.rowNumber) ? 'file' : String(warn.rowNumber);
+      if (rowBadge.includes(q)) return true;
+      if ((warn.data?.name || '').toLowerCase().includes(q)) return true;
+      if ((warn.data?.household_no || '').toLowerCase().includes(q)) return true;
+      return (warn.spellingIssues || []).some(
         (s) =>
           s.field.toLowerCase().includes(q) ||
           String(s.value || '').toLowerCase().includes(q) ||
           s.issue.toLowerCase().includes(q)
       );
     });
-  }, [checkResults.warnings, searchTerm]);
+  }, [checkResults.warnings, searchTerm, warningFieldFilter]);
 
   const filteredValidRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -177,8 +219,6 @@ const ValidationResults = ({
   );
 
   const headerAnalysis = checkResults.headerAnalysis;
-  const hasMissingColumns =
-    headerAnalysis && headerAnalysis.missingStandardHeaders.length > 0;
 
   return (
     <div className="space-y-4">
@@ -210,6 +250,14 @@ const ValidationResults = ({
                 </span>
               </p>
             )}
+            {hasMergedCells && checkResults.mergedCellRanges?.length > 0 && (
+              <p className="text-[12px] text-[#DC2626] font-medium mt-1 flex items-center gap-1.5">
+                <AlertCircle size={13} className="flex-shrink-0" />
+                <span className="my-myanmar">
+                  အမှား — Excel တွင် Merge Cells ({checkResults.mergedCellRanges.join('၊ ')}) တွေ့ရှိပါသည် — Merge Cells မပြုလုပ်ရပါ။
+                </span>
+              </p>
+            )}
           </div>
         </div>
 
@@ -226,7 +274,7 @@ const ValidationResults = ({
             </button>
           )}
 
-          {(hasErrors || hasWarnings || hasMultipleSheets) && (
+          {(hasErrors || hasWarnings || hasMultipleSheets || hasMergedCells || hasMissingColumns) && (
             <button
               type="button"
               onClick={onDownloadErrorReport}
@@ -259,18 +307,40 @@ const ValidationResults = ({
         </div>
       </div>
 
-      {/* Missing Standard Column Warning */}
+      {/* Merged Cells Hard Error Banner */}
+      {hasMergedCells && (
+        <div
+          role="alert"
+          className="border border-[#FECACA] bg-[#FEF2F2] p-3 sm:p-4 flex items-start gap-3"
+        >
+          <AlertCircle size={18} className="text-[#DC2626] flex-shrink-0 mt-0.5" />
+          <div className="text-[13px] text-[#7F1D1D]">
+            <p className="font-semibold my-myanmar">
+              Excel ဖိုင်တွင် Merge Cells ({checkResults.mergedCellRanges?.join('၊ ')}) တွေ့ရှိပါသည် — Verified Export ပိတ်ထားပါသည်
+            </p>
+            <p className="text-[12px] text-[#991B1B] mt-1">
+              Merged cell ranges detected:{' '}
+              <span className="font-mono font-medium">
+                {checkResults.mergedCellRanges?.join(', ')}
+              </span>
+              . Please unmerge all cells in Excel and re-upload.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Missing Standard Column Hard Error Banner */}
       {hasMissingColumns && (
         <div
           role="alert"
-          className="border border-[#FDE68A] bg-[#FFFBEB] p-3 sm:p-4 flex items-start gap-3"
+          className="border border-[#FECACA] bg-[#FEF2F2] p-3 sm:p-4 flex items-start gap-3"
         >
-          <AlertTriangle size={18} className="text-[#B45309] flex-shrink-0 mt-0.5" />
-          <div className="text-[13px] text-[#78350F]">
+          <AlertCircle size={18} className="text-[#DC2626] flex-shrink-0 mt-0.5" />
+          <div className="text-[13px] text-[#7F1D1D]">
             <p className="font-semibold my-myanmar">
-              Excel ပထမတန်း (Header Row) တွင် လိုအပ်သော ကော်လံခေါင်းစဉ်အချို့ မကိုက်ညီပါ
+              Excel ပထမတန်း (Header Row) တွင် လိုအပ်သော ကော်လံခေါင်းစဉ်အချို့ မကိုက်ညီပါ — Verified Export ပိတ်ထားပါသည်
             </p>
-            <p className="text-[12px] mt-1">
+            <p className="text-[12px] text-[#991B1B] mt-1">
               Missing required headers:{' '}
               <span className="font-mono font-medium">
                 {headerAnalysis.missingStandardHeaders.join(', ')}
@@ -325,7 +395,7 @@ const ValidationResults = ({
             </div>
           </div>
         </motion.div>
-      ) : hasErrors || hasMultipleSheets ? (
+      ) : hasErrors || hasMultipleSheets || hasMergedCells || hasMissingColumns ? (
         <div
           role="status"
           aria-live="polite"
@@ -340,12 +410,18 @@ const ValidationResults = ({
                   ? `စစ်ဆေးမှု မအောင်မြင်ပါ — Excel ဖိုင်တွင် Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပြီး ပြင်ဆင်ရန် အမှား ${checkResults.errors.length} ကြောင်း တွေ့ရှိပါသည် (Validation Failed)`
                   : hasMultipleSheets
                     ? `စစ်ဆေးမှု မအောင်မြင်ပါ — Excel ဖိုင်တွင် Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပါသည် (Validation Failed: Multiple Sheets Not Allowed)`
-                    : `စစ်ဆေးမှု မအောင်မြင်ပါ — ပြင်ဆင်ရန် အမှား ${checkResults.errors.length} ကြောင်း တွေ့ရှိပါသည် (Validation Failed)`}
+                    : hasMergedCells
+                      ? `စစ်ဆေးမှု မအောင်မြင်ပါ — Excel တွင် Merge Cells (${checkResults.mergedCellRanges.join('၊ ')}) တွေ့ရှိပါသည် (Validation Failed: Merged Cells Not Allowed)`
+                      : hasMissingColumns && !hasErrors
+                        ? `စစ်ဆေးမှု မအောင်မြင်ပါ — လိုအပ်သော ကော်လံခေါင်းစဉ်များ (${headerAnalysis.missingStandardHeaders.join(', ')}) မပြည့်စုံပါ (Validation Failed: Missing Required Headers)`
+                        : `စစ်ဆေးမှု မအောင်မြင်ပါ — ပြင်ဆင်ရန် အမှား ${checkResults.errors.length} ကြောင်း တွေ့ရှိပါသည် (Validation Failed)`}
               </h3>
               <p className="text-[13px] text-[#991B1B] mt-0.5 my-myanmar">
                 {hasMultipleSheets
                   ? `Excel ဖိုင်တွင် Sheet (၁) ခုတည်းသာ ပါဝင်ရပါမည် (လက်ရှိ Sheet များ: ${checkResults.sheetNames.map((s) => `"${s}"`).join('၊ ')})။ ပိုနေသော Sheet များကို ဖျက်၍ Sheet (၁) ခုတည်းထားပြီး "Re-upload" ဖြင့် ပြန်လည်စစ်ဆေးပါ။ (Excel file must contain only 1 sheet. Please delete extra sheets and re-upload.)`
-                  : 'အောက်ပါဇယားတွင် အမှားများကို စစ်ဆေးပါ သို့မဟုတ် Error Report (.xlsx) ဒေါင်းလုဒ်လုပ်၍ Excel တွင် ပြင်ဆင်ပြီး “Re-upload” ဖြင့် တစ်ချက်တည်း ပြန်စစ်ပါ။'}
+                  : hasMergedCells
+                    ? `Excel ဖိုင်တွင် Cell များ ပေါင်းစပ်ခြင်း (Merge Cells) မပြုလုပ်ရပါ (${checkResults.mergedCellRanges.join('၊ ')})။ Unmerge လုပ်ပြီး "Re-upload" ဖြင့် ပြန်လည်စစ်ဆေးပါ။ (Do not merge cells in Excel; unmerge and re-upload.)`
+                    : 'အောက်ပါဇယားတွင် အမှားများကို စစ်ဆေးပါ သို့မဟုတ် Error Report (.xlsx) ဒေါင်းလုဒ်လုပ်၍ Excel တွင် ပြင်ဆင်ပြီး “Re-upload” ဖြင့် တစ်ချက်တည်း ပြန်စစ်ပါ။'}
               </p>
             </div>
           </div>
@@ -406,6 +482,153 @@ const ValidationResults = ({
           </p>
         </div>
       </div>
+
+      {/* File Integrity Summary Card */}
+      {checkResults.fileSummary && (() => {
+        const fs = checkResults.fileSummary;
+        const hhMismatch = fs.uniqueHouseholds !== fs.headCount;
+        const hasMissingSeq = fs.missingSequenceNumbers && fs.missingSequenceNumbers.length > 0;
+        const multiDist = fs.uniqueDistricts && fs.uniqueDistricts.length > 1;
+        const multiTwn = fs.uniqueTownships && fs.uniqueTownships.length > 1;
+        return (
+          <div className="bg-white border border-[#E5E7EB] p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span className="text-[12px] font-semibold text-[#111827] uppercase tracking-wider">
+                ဖိုင်တစ်ခုလုံး စစ်ဆေးမှု အနှစ်ချုပ် (File Integrity Summary)
+              </span>
+              {hhMismatch ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA]">
+                  <AlertCircle size={12} />
+                  အထစ ({fs.uniqueHouseholds}) ≠ ဦးစီး ({fs.headCount})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 bg-[#F0FDF4] text-[#166534] border border-[#BBF7D0]">
+                  <CheckCircle2 size={12} />
+                  အထစ နှင့် ဦးစီး ကိုက်ညီပါသည် ({fs.uniqueHouseholds})
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px]">
+              {/* Total People & Gender */}
+              <div className="bg-[#FAFAFA] border border-[#E5E7EB] p-3 flex items-start gap-2.5">
+                <Users size={16} className="text-[#1E40AF] flex-shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-[12px] text-[#4B5563] my-myanmar">
+                    စုစုပေါင်းလူဦးရေ (Total People)
+                  </p>
+                  <p className="text-[16px] font-semibold text-[#111827] font-mono tabular-nums mt-0.5">
+                    {fs.totalPeople}
+                  </p>
+                  <p className="text-[12px] text-[#4B5563] my-myanmar mt-0.5">
+                    ကျား: <span className="font-mono font-semibold text-[#111827]">{fs.maleCount}</span>
+                    {' · '}
+                    မ: <span className="font-mono font-semibold text-[#111827]">{fs.femaleCount}</span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Unique Households vs Head Count */}
+              <div
+                className={`border p-3 flex items-start gap-2.5 ${
+                  hhMismatch
+                    ? 'bg-[#FEF2F2] border-[#FECACA]'
+                    : 'bg-[#FAFAFA] border-[#E5E7EB]'
+                }`}
+              >
+                <Home
+                  size={16}
+                  className={`flex-shrink-0 mt-0.5 ${
+                    hhMismatch ? 'text-[#DC2626]' : 'text-[#15803D]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-[12px] text-[#4B5563] my-myanmar">
+                    အထစ (Unique Households) / ဦးစီး
+                  </p>
+                  <p
+                    className={`text-[16px] font-semibold font-mono tabular-nums mt-0.5 ${
+                      hhMismatch ? 'text-[#B91C1C]' : 'text-[#111827]'
+                    }`}
+                  >
+                    {fs.uniqueHouseholds} / {fs.headCount}
+                  </p>
+                  <p
+                    className={`text-[11px] my-myanmar mt-0.5 ${
+                      hhMismatch ? 'text-[#991B1B] font-medium' : 'text-[#166534]'
+                    }`}
+                  >
+                    {hhMismatch
+                      ? 'အိမ်ထောင်စုအရေအတွက်နှင့် ဦးစီးအရေအတွက် မကိုက်ညီပါ'
+                      : 'အိမ်ထောင်စုတစ်ခုလျှင် ဦးစီး (၁) ဦး ကိုက်ညီပါသည်'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Unique Locations */}
+              <div className="bg-[#FAFAFA] border border-[#E5E7EB] p-3 flex items-start gap-2.5">
+                <MapPin
+                  size={16}
+                  className={`flex-shrink-0 mt-0.5 ${
+                    multiDist || multiTwn || (fs.uniqueLocations?.length || 0) > 1
+                      ? 'text-[#D97706]'
+                      : 'text-[#1E40AF]'
+                  }`}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] text-[#4B5563] my-myanmar">
+                    တည်နေရာများ (Ward / Village / Group)
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {(fs.uniqueLocations || []).length > 0 ? (
+                      fs.uniqueLocations.map((loc) => (
+                        <span
+                          key={loc.value}
+                          className={`text-[11px] px-1.5 py-0.5 border my-myanmar ${
+                            fs.uniqueLocations.length > 1
+                              ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                              : 'bg-white border-[#E5E7EB] text-[#111827]'
+                          }`}
+                        >
+                          {loc.value} <span className="font-mono">({loc.count})</span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-[12px] text-[#6B7280]">—</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {(hasMissingSeq || multiDist || multiTwn) && (
+              <div className="mt-3 pt-2.5 border-t border-[#E5E7EB] flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+                {hasMissingSeq && (
+                  <p className="text-[#92400E] my-myanmar">
+                    <span className="font-semibold">ကျော်သွားသော အထစ နံပါတ်များ:</span>{' '}
+                    {fs.missingSequenceNumbers.slice(0, 12).join('၊ ')}
+                    {fs.missingSequenceNumbers.length > 12
+                      ? ` (+${fs.missingSequenceNumbers.length - 12} more)`
+                      : ''}
+                  </p>
+                )}
+                {multiDist && (
+                  <p className="text-[#B91C1C] my-myanmar">
+                    <span className="font-semibold">ခရိုင်တစ်ခုထက်ပို:</span>{' '}
+                    {fs.uniqueDistricts.map((d) => `${d.value} (${d.count})`).join('၊ ')}
+                  </p>
+                )}
+                {multiTwn && (
+                  <p className="text-[#B91C1C] my-myanmar">
+                    <span className="font-semibold">မြို့နယ်တစ်ခုထက်ပို:</span>{' '}
+                    {fs.uniqueTownships.map((t) => `${t.value} (${t.count})`).join('၊ ')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Clickable Issue Breakdown Filter Chips */}
       {issueBreakdown.length > 0 && (
@@ -572,12 +795,13 @@ const ValidationResults = ({
             <p className="text-[12px] text-[#4B5563] mt-1">
               Try clearing your search or field filter.
             </p>
-            {(searchTerm || fieldFilter !== 'ALL') && (
+            {(searchTerm || fieldFilter !== 'ALL' || warningFieldFilter !== 'ALL') && (
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm('');
                   setFieldFilter('ALL');
+                  setWarningFieldFilter('ALL');
                 }}
                 className="mt-3 px-3 py-1.5 text-[12px] font-medium border border-[#D1D5DB] bg-white hover:bg-[#F3F4F6] text-[#111827]"
               >
@@ -738,41 +962,82 @@ const ValidationResults = ({
 
             {/* WARNINGS VIEW */}
             {activeTab === 'warnings' && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-[#FFFBEB] border-b border-[#FDE68A]">
-                    <tr>
-                      <th className="px-4 py-3 text-[12px] font-semibold text-[#78350F] w-24">
-                        Excel လိုင်း
-                      </th>
-                      <th className="px-4 py-3 text-[12px] font-semibold text-[#78350F] w-48">
-                        အမည်
-                      </th>
-                      <th className="px-4 py-3 text-[12px] font-semibold text-[#78350F]">
-                        သတိပေးချက်များ
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E5E7EB] text-[13px]">
-                    {paginatedRows.map((warn) => (
-                      <tr key={warn.rowNumber} className="hover:bg-[#FFFBEB]/50 align-top">
-                        <td className="px-4 py-3 font-mono font-semibold text-[#111827] tabular-nums">
-                          #{warn.rowNumber}
-                        </td>
-                        <td className="px-4 py-3 my-myanmar text-[#111827]">
-                          {warn.data.name || '(မဖြည့်ထား)'}
-                        </td>
-                        <td className="px-4 py-3 space-y-1.5">
-                          {warn.spellingIssues.map((issue, i) => (
-                            <div key={i} className="text-[12px] text-[#92400E] my-myanmar">
-                              <span className="font-semibold">{issue.field}:</span> &ldquo;{issue.value}&rdquo; — {issue.issue}
-                            </div>
-                          ))}
-                        </td>
-                      </tr>
+              <div>
+                {warningBreakdown.length > 1 && (
+                  <div className="px-4 py-2.5 bg-[#FFFBEB]/60 border-b border-[#FDE68A] flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setWarningFieldFilter('ALL')}
+                      className={`px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                        warningFieldFilter === 'ALL'
+                          ? 'bg-[#92400E] text-white border-[#92400E]'
+                          : 'bg-white text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                      }`}
+                    >
+                      All ({checkResults.warnings.length})
+                    </button>
+                    {warningBreakdown.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={() =>
+                          setWarningFieldFilter(warningFieldFilter === item.label ? 'ALL' : item.label)
+                        }
+                        className={`px-2 py-0.5 text-[11px] font-medium border transition-colors my-myanmar ${
+                          warningFieldFilter === item.label
+                            ? 'bg-[#92400E] text-white border-[#92400E]'
+                            : 'bg-white text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                        }`}
+                      >
+                        {item.label} ({item.count})
+                      </button>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                )}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-[#FFFBEB] border-b border-[#FDE68A]">
+                      <tr>
+                        <th className="px-4 py-3 text-[12px] font-semibold text-[#78350F] w-24">
+                          Excel လိုင်း
+                        </th>
+                        <th className="px-4 py-3 text-[12px] font-semibold text-[#78350F] w-48">
+                          အမည်
+                        </th>
+                        <th className="px-4 py-3 text-[12px] font-semibold text-[#78350F]">
+                          သတိပေးချက်များ
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB] text-[13px]">
+                      {paginatedRows.map((warn, idx) => (
+                        <tr key={`${warn.rowNumber}-${idx}`} className="hover:bg-[#FFFBEB]/50 align-top">
+                          <td className="px-4 py-3 font-mono font-semibold text-[#111827] tabular-nums">
+                            {isFileLevelRow(warn.rowNumber) ? (
+                              <span className="inline-block px-2 py-0.5 text-[11px] bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
+                                File
+                              </span>
+                            ) : (
+                              `#${warn.rowNumber}`
+                            )}
+                          </td>
+                          <td className="px-4 py-3 my-myanmar text-[#111827]">
+                            {isFileLevelRow(warn.rowNumber)
+                              ? 'ဖိုင်တစ်ခုလုံး (File-level)'
+                              : warn.data?.name || '(မဖြည့်ထား)'}
+                          </td>
+                          <td className="px-4 py-3 space-y-1.5">
+                            {(warn.spellingIssues || []).map((issue, i) => (
+                              <div key={i} className="text-[12px] text-[#92400E] my-myanmar">
+                                <span className="font-semibold">{issue.field}:</span> &ldquo;{issue.value}&rdquo; — {issue.issue}
+                              </div>
+                            ))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
