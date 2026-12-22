@@ -200,17 +200,28 @@ export const normalizeDateOfBirth = (text) => {
   return arabicToMyanmarDigits(s);
 };
 
-const parseAndValidateMyanmarDate = (text, fieldLabel = 'မွေးသက္ကရာဇ်', { required = false, disallowFuture = false } = {}) => {
+const parseAndValidateMyanmarDate = (
+  text,
+  fieldLabel = 'မွေးသက္ကရာဇ်',
+  { required = false, disallowFuture = false, minYear = 1900 } = {}
+) => {
   const isDob = fieldLabel === 'မွေးသက္ကရာဇ်';
+  const exampleDate = isDob ? '၁၅.၀၆.၁၉၈၅' : '၁၀.၁၀.၂၀၂၆';
   const reqMsg = `${fieldLabel} ဖြည့်စွက်ရန် လိုအပ်ပါသည် (${isDob ? 'Date of Birth is required' : 'Date is required'}, format: d.m.yyyy or dd.mm.yyyy)`;
 
   if (text === null || text === undefined) return { error: required ? reqMsg : null, date: null };
-  const raw = String(text).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  const raw = String(text).replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '').trim();
   if (raw === '' || raw === '-') return { error: required ? reqMsg : null, date: null };
 
+  if (/[a-zA-Z0-9]/.test(raw)) {
+    return {
+      error: `${fieldLabel} "${text}" တွင် အင်္ဂလိပ်ဂဏန်း သို့မဟုတ် အင်္ဂလိပ်စာလုံးများ လုံးဝမသုံးရပါ — မြန်မာဂဏန်းများကိုသာ သုံးရပါမည် (ဥပမာ - ${exampleDate})`,
+      date: null,
+    };
+  }
   if (/[-/,]/.test(raw)) {
     return {
-      error: `${fieldLabel} "${text}" တွင် (-), (/) သို့မဟုတ် (,) မသုံးရပါ — အစက် (.) ဖြင့်သာ ရေးရမည် (ဥပမာ - ၁၅.၀၆.၁၉၈၅)`,
+      error: `${fieldLabel} "${text}" တွင် (-), (/) သို့မဟုတ် (,) မသုံးရပါ — အစက် (.) ဖြင့်သာ ရေးရမည် (ဥပမာ - ${exampleDate})`,
       date: null,
     };
   }
@@ -218,7 +229,7 @@ const parseAndValidateMyanmarDate = (text, fieldLabel = 'မွေးသက္�
   const match = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
   if (!match) {
     return {
-      error: `${fieldLabel} "${text}" ပုံစံမမှန်ပါ။ စံပုံစံ - dd.mm.yyyy ဥပမာ - ၁၅.၀၆.၁၉၈၅ (Required: dd.mm.yyyy with dots)`,
+      error: `${fieldLabel} "${text}" ပုံစံမမှန်ပါ။ စံပုံစံ - dd.mm.yyyy ဥပမာ - ${exampleDate} (Required: dd.mm.yyyy with dots)`,
       date: null,
     };
   }
@@ -229,7 +240,7 @@ const parseAndValidateMyanmarDate = (text, fieldLabel = 'မွေးသက္�
   const currentYear = now.getFullYear();
   if (month < 1 || month > 12) return { error: `${fieldLabel} "${text}" တွင် လအမှားဖြစ်နေသည် (Month must be 01-12)`, date: null };
   if (day < 1 || day > 31) return { error: `${fieldLabel} "${text}" တွင် ရက်အမှားဖြစ်နေသည် (Day must be 01-31)`, date: null };
-  if (year < 1900 || year > currentYear) return { error: `${fieldLabel} "${text}" တွင် ခုနှစ်အမှားဖြစ်နေသည် (Year must be 1900-${currentYear})`, date: null };
+  if (year < minYear || year > currentYear) return { error: `${fieldLabel} "${text}" တွင် ခုနှစ်အမှားဖြစ်နေသည် (Year must be ${minYear}-${currentYear})`, date: null };
   const dt = new Date(year, month - 1, day);
   if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
     const maxDays = new Date(year, month, 0).getDate();
@@ -251,10 +262,10 @@ const parseAndValidateMyanmarDate = (text, fieldLabel = 'မွေးသက္�
 };
 
 export const validateDateOfBirth = (text) =>
-  parseAndValidateMyanmarDate(text, 'မွေးသက္ကရာဇ်', { required: true, disallowFuture: true }).error;
+  parseAndValidateMyanmarDate(text, 'မွေးသက္ကရာဇ်', { required: true, disallowFuture: true, minYear: 1900 }).error;
 
 export const validateSubmissionDate = (text) =>
-  parseAndValidateMyanmarDate(text, 'ဖြည့်သွင်းရက်စွဲ', { required: false, disallowFuture: false }).error;
+  parseAndValidateMyanmarDate(text, 'ဖြည့်သွင်းရက်စွဲ', { required: false, disallowFuture: true, minYear: 2020 }).error;
 
 // ── Myanmar Unicode Dictionaries ──
 const MYANMAR_SYLLABLE_PAT = /[\u1000-\u1021\u1023-\u1027\u1029\u102A\u103F\u1040-\u1049\u104E](\u1039[\u1000-\u1021]|[\u103B-\u103E\u105A-\u105D])*\u103A?[\u1037\u1038]?/g;
@@ -1533,18 +1544,23 @@ export const processData = (rawData, meta = {}) => {
       spellingIssues.push({ field: 'မွေးသက္ကရာဇ်', value: parsedRow.date_of_birth, issue: dobRes.error });
     }
 
-    const subDateRes = parseAndValidateMyanmarDate(parsedRow.submission_date, 'ဖြည့်သွင်းရက်စွဲ', {
-      required: false,
-      disallowFuture: false,
-    });
+    const subDateRes = /[a-zA-Z0-9]/.test(parsedRow.submission_date)
+      ? { error: null, date: null }
+      : parseAndValidateMyanmarDate(parsedRow.submission_date, 'ဖြည့်သွင်းရက်စွဲ', {
+          required: false,
+          disallowFuture: true,
+          minYear: 2020,
+        });
     if (subDateRes.error) {
       spellingIssues.push({ field: 'ဖြည့်သွင်းရက်စွဲ', value: parsedRow.submission_date, issue: subDateRes.error });
+      hasCriticalError = true;
     } else if (dobRes.date && subDateRes.date && dobRes.date > subDateRes.date) {
       spellingIssues.push({
         field: 'မွေးသက္ကရာဇ်',
         value: parsedRow.date_of_birth,
         issue: `မွေးသက္ကရာဇ် (${parsedRow.date_of_birth}) သည် ဖြည့်သွင်းရက်စွဲ (${parsedRow.submission_date}) ထက် နောက်ကျနေပါသည် (Date of birth cannot be after submission date)`,
       });
+      hasCriticalError = true;
     }
 
     if (!zawgyiFields.has('gender')) {
@@ -1743,6 +1759,76 @@ export const processData = (rawData, meta = {}) => {
     if (natVal) nationalityCountMap.set(natVal, (nationalityCountMap.get(natVal) || 0) + 1);
   }
 
+  // Rule 3C: Detect Excel Auto-Fill Drag Series on Submission Date (e.g. ၃၀.၉.၂၀၂၅ -> ၃၀.၉.2026 -> ၃၀.၉.2027 or +1 day/year series)
+  const parsedSubDates = allRowsList.map((item) => {
+    const raw = cleanText(item.data.submission_date);
+    if (!raw || raw === '-') return null;
+    const m = myanmarToArabicDigits(raw).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    if (!m) return null;
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    const year = parseInt(m[3], 10);
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) return null;
+    return { item, day, month, year, ts: dt.getTime() };
+  });
+
+  const flagAutoFillRuns = (isStepFn, minRunLen, kindLabelMm, kindLabelEn) => {
+    let run = [];
+    const flush = () => {
+      if (run.length >= minRunLen) {
+        const startRow = run[0].item.rowNumber;
+        const endRow = run[run.length - 1].item.rowNumber;
+        for (let k = 1; k < run.length; k++) {
+          const cur = run[k].item;
+          addRowError(
+            cur.rowNumber,
+            cur.data,
+            'ဖြည့်သွင်းရက်စွဲ',
+            cur.data.submission_date,
+            `ဖြည့်သွင်းရက်စွဲ "${cur.data.submission_date}" သည် Excel တွင် ဆွဲချ (Auto-Fill) လုပ်မိ၍ ${kindLabelMm} အလိုအလျောက် တိုးသွားပုံပေါ်ပါသည် (Row ${startRow}–${endRow}) — "Copy Cells" ဖြင့် တူညီသော ရက်စွဲကိုသာ ပြန်ဖြည့်ပါ (Excel Auto-Fill ${kindLabelEn} series detected across Rows ${startRow}–${endRow}; use Copy Cells)`
+          );
+        }
+      }
+      run = [];
+    };
+
+    for (let i = 0; i < parsedSubDates.length; i++) {
+      const cur = parsedSubDates[i];
+      if (!cur) {
+        flush();
+        continue;
+      }
+      if (run.length === 0) {
+        run.push(cur);
+      } else {
+        const prev = run[run.length - 1];
+        if (cur.item.rowNumber === prev.item.rowNumber + 1 && isStepFn(prev, cur)) {
+          run.push(cur);
+        } else {
+          flush();
+          run.push(cur);
+        }
+      }
+    }
+    flush();
+  };
+
+  // +1 year per consecutive row (same day & month), 3+ rows (e.g. ၃၀.၉.၂၀၂၅, ၃၀.၉.2026, ၃၀.၉.2027)
+  flagAutoFillRuns(
+    (prev, cur) => cur.day === prev.day && cur.month === prev.month && cur.year === prev.year + 1,
+    3,
+    'ခုနှစ် (+၁ နှစ်စီ)',
+    '+1 year'
+  );
+  // +1 day per consecutive row, 4+ rows (e.g. ၁.၁၀.၂၀၂၅, ၂.၁၀.၂၀၂၅, ၃.၁၀.၂၀၂၅, ၄.၁၀.၂၀၂၅)
+  flagAutoFillRuns(
+    (prev, cur) => cur.ts - prev.ts === 86400000,
+    4,
+    'ရက်စွဲ (+၁ ရက်စီ)',
+    '+1 day'
+  );
+
   const hasValidSmartCard = (row) => {
     const val = cleanText(row?.taang_land_id_no);
     if (!val) return false;
@@ -1753,7 +1839,6 @@ export const processData = (rawData, meta = {}) => {
     return validateTaangLandId(val) === null;
   };
 
-  const requireSmartCardPerHousehold = meta.requireSmartCardPerHousehold !== false;
   let householdsWithSmartCard = 0;
   let householdsWithoutSmartCard = 0;
   let smartCardPeopleCount = 0;
@@ -1791,11 +1876,7 @@ export const processData = (rawData, meta = {}) => {
       householdsWithoutSmartCard++;
       const target = heads[0] || members[0];
       const msg = `အိမ်ထောင်စု "${hnKey}" (အဖွဲ့ဝင် ${arabicToMyanmarDigits(members.length)} ဦး) တွင် တအာင်းပြည်မြေအမှတ် (Smart Card) ရှိသူ တစ်ဦးမျှ မပါဝင်ပါ — အိမ်ထောင်စုတစ်စုလျှင် Smart Card လုပ်ထားသူ အနည်းဆုံး (၁) ဦး မဖြစ်မနေ ပါဝင်ရပါမည် (Household "${hnKey}" has 0 valid Smart Card holders; at least 1 member per household must have a valid Ta'ang Land ID No.)`;
-      if (requireSmartCardPerHousehold) {
-        addRowError(target.rowNumber, target.data, 'တအာင်းပြည်မြေအမှတ် (အထစ)', hnKey, msg);
-      } else {
-        addWarning(target.rowNumber, target.data, 'တအာင်းပြည်မြေအမှတ် (အထစ)', hnKey, msg);
-      }
+      addRowError(target.rowNumber, target.data, 'တအာင်းပြည်မြေအမှတ် (အထစ)', hnKey, msg);
     }
   }
 

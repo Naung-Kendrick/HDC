@@ -119,7 +119,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - `day`: `1` to `31`, validated against actual days in that month/year (including leap years, e.g. `၂၉.၀၂.၂၀၂၃` is rejected because Feb 2023 has 28 days)
   - `year`: `1900` to `currentYear`
 - **No Future DOB**: `date_of_birth` cannot be after today's date (`disallowFuture: true`).
-- **`submission_date`**: Optional; when non-empty, validated with the same Myanmar-digit dot-separated `d.m.yyyy` / `dd.mm.yyyy` calendar check (no English digits/letters). If both dates are valid and **`date_of_birth > submission_date`**, the row is rejected.
+- **`submission_date`**: Optional; when non-empty, strictly verified as a hard error with the same Myanmar-digit dot-separated `d.m.yyyy` / `dd.mm.yyyy` calendar check (no English digits/letters, year `2020` to `currentYear`, **no future date**). If invalid or if **`date_of_birth > submission_date`**, the row is rejected (`hasCriticalError = true`) and blocked from verification.
 
 ### 4.2b `Gender` (`gender`)
 - **Required** on every row (`ကျား/မ`).
@@ -137,7 +137,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - Warns when names starting with `ဒေါ်`, `လွေး`, `နန်း`, or `မ` (excluding `မောင်`, `မိုင်း`, `မင်း`, `မြတ်`, `မြင့်`, `မိုး`, `မြ`, `မာန်`, `မာဃ`) have `gender` of `'က'` or `'ကျား'`.
 
 ### 4.3 `Ta'ang Land ID No.` (`taang_land_id_no`)
-- **Per-Person Optional / Per-Household Minimum 1 Required**: Leave blank for individual members who do not yet have a card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`). However, **every household must have at least 1 member with a valid full `Ta'ang Land ID No.`** (`requireSmartCardPerHousehold: true` by default — blocks Verified export as a hard error; can be toggled to warning-only legacy review mode in the UI).
+- **Per-Person Optional / Per-Household Minimum 1 Mandatory**: Leave blank for individual members who do not yet have a card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`). However, **every household must have at least 1 member with a valid full `Ta'ang Land ID No.`** — always enforced as a hard error blocking Verified export (cannot be disabled).
 - **Exact Prefix**: Must begin with `"No - "` (`N`, `o`, space, `-`, space).
 - **Digits**: Remainder must be **English digits only** (`/^[0-9]+$/`), with length **15 to 19 digits** (`numericPart.length >= 15 && numericPart.length <= 19`).
 - **Example**: `No - 01001412000123456`

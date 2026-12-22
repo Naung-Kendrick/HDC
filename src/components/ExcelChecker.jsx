@@ -29,8 +29,6 @@ const ExcelChecker = ({ soundEnabled = true }) => {
   const [loading, setLoading] = useState(false);
   const [fileName, setFileName] = useState(null);
   const [rawSheetData, setRawSheetData] = useState(null);
-  const [sheetMeta, setSheetMeta] = useState({ sheetNames: [], merges: [] });
-  const [requireSmartCardPerHousehold, setRequireSmartCardPerHousehold] = useState(true);
   const [checkResults, setCheckResults] = useState(null);
   const [uploadError, setUploadError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -112,10 +110,8 @@ const ExcelChecker = ({ soundEnabled = true }) => {
       const results = processData(jsonData, {
         sheetNames,
         merges,
-        requireSmartCardPerHousehold,
       });
       setRawSheetData(jsonData);
-      setSheetMeta({ sheetNames, merges });
       setCheckResults(results);
 
       const isSuccess =
@@ -176,33 +172,12 @@ const ExcelChecker = ({ soundEnabled = true }) => {
     }
   };
 
-  const handleToggleSmartCardPolicy = (nextVal) => {
-    setRequireSmartCardPerHousehold(nextVal);
-    if (rawSheetData) {
-      const updated = processData(rawSheetData, {
-        sheetNames: sheetMeta.sheetNames,
-        merges: sheetMeta.merges,
-        requireSmartCardPerHousehold: nextVal,
-      });
-      setCheckResults(updated);
-      const isSuccess =
-        updated.isValid &&
-        updated.errors.length === 0 &&
-        updated.warnings.length === 0 &&
-        !(updated.sheetNames && updated.sheetNames.length > 1) &&
-        !updated.hasMergedCells &&
-        (updated.headerAnalysis?.missingStandardHeaders?.length || 0) === 0;
-      triggerFlash(isSuccess ? 'success' : 'error');
-    }
-  };
-
   const resetChecker = () => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     setFlashState(null);
     setCheckResults(null);
     setFileName(null);
     setRawSheetData(null);
-    setSheetMeta({ sheetNames: [], merges: [] });
     setUploadError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -390,37 +365,6 @@ const ExcelChecker = ({ soundEnabled = true }) => {
                   </>
                 )}
               </label>
-
-              {/* Household Smart Card Policy Toggle */}
-              <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex items-center justify-between gap-3">
-                <label
-                  htmlFor="smart-card-policy-toggle-pre"
-                  className="text-[12.5px] text-[#111827] my-myanmar cursor-pointer select-none leading-snug"
-                >
-                  အိမ်ထောင်စုတစ်စုလျှင် Smart Card အနည်းဆုံး (၁) ဦး မဖြစ်မနေစစ်မည်{' '}
-                  <span className="text-[#4B5563] font-sans">
-                    (Require ≥1 Smart Card per Household — Strict)
-                  </span>
-                </label>
-                <button
-                  id="smart-card-policy-toggle-pre"
-                  type="button"
-                  role="switch"
-                  aria-checked={requireSmartCardPerHousehold}
-                  onClick={() => handleToggleSmartCardPolicy(!requireSmartCardPerHousehold)}
-                  className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${
-                    requireSmartCardPerHousehold
-                      ? 'bg-[#15803D] border-[#15803D]'
-                      : 'bg-[#D1D5DB] border-[#9CA3AF]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                      requireSmartCardPerHousehold ? 'translate-x-4' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
-              </div>
             </div>
           </section>
 
@@ -432,35 +376,6 @@ const ExcelChecker = ({ soundEnabled = true }) => {
       {/* Results State */}
       {checkResults && (
         <div className="space-y-3">
-          <div className="bg-white border border-[#E5E7EB] px-3.5 py-2.5 flex items-center justify-between gap-3">
-            <label
-              htmlFor="smart-card-policy-toggle-results"
-              className="text-[12.5px] text-[#111827] my-myanmar cursor-pointer select-none leading-snug"
-            >
-              အိမ်ထောင်စုတစ်စုလျှင် Smart Card အနည်းဆုံး (၁) ဦး မဖြစ်မနေစစ်မည်{' '}
-              <span className="text-[#4B5563] font-sans">
-                (Require ≥1 Smart Card per Household — Strict)
-              </span>
-            </label>
-            <button
-              id="smart-card-policy-toggle-results"
-              type="button"
-              role="switch"
-              aria-checked={requireSmartCardPerHousehold}
-              onClick={() => handleToggleSmartCardPolicy(!requireSmartCardPerHousehold)}
-              className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${
-                requireSmartCardPerHousehold
-                  ? 'bg-[#15803D] border-[#15803D]'
-                  : 'bg-[#D1D5DB] border-[#9CA3AF]'
-              }`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                  requireSmartCardPerHousehold ? 'translate-x-4' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
-          </div>
           <ValidationResults
             fileName={fileName}
             checkResults={checkResults}

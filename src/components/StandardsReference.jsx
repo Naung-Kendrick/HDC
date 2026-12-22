@@ -18,7 +18,10 @@ import {
   TPS_STANDARD_GROUPS,
   EXPECTED_COLUMNS_SPEC,
 } from '../data/tpsStandards';
-import { downloadSampleTemplate } from '../utils/tpsValidation';
+import {
+  downloadSampleTemplate,
+  arabicToMyanmarDigits,
+} from '../utils/tpsValidation';
 
 const StandardsReference = ({ compact = false }) => {
   const [activeTab, setActiveTab] = useState('checklist');
@@ -39,6 +42,12 @@ const StandardsReference = ({ compact = false }) => {
     })).filter((group) => group.items.length > 0);
   }, [searchQuery]);
 
+  const totalStandardsCount = useMemo(
+    () => TPS_STANDARD_GROUPS.reduce((acc, g) => acc + g.items.length, 0),
+    []
+  );
+  const totalStandardsMm = arabicToMyanmarDigits(totalStandardsCount);
+
   const tabs = [
     {
       id: 'checklist',
@@ -48,8 +57,8 @@ const StandardsReference = ({ compact = false }) => {
     },
     {
       id: 'standards',
-      labelMm: 'TPS စံနှုန်း ၂၃ ချက်',
-      labelEn: '23 Standards',
+      labelMm: `TPS စံနှုန်း ${totalStandardsMm} ချက်`,
+      labelEn: `${totalStandardsCount} Standards`,
       icon: FileText,
     },
     {
@@ -265,14 +274,14 @@ const StandardsReference = ({ compact = false }) => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
               <div>
                 <h3 className="text-[14px] font-semibold text-[#111827] my-myanmar">
-                  TA&apos;ANG POPULATION SYSTEM DATABASE စံနှုန်းများ (၂၃ ချက်)
+                  TA&apos;ANG POPULATION SYSTEM DATABASE စံနှုန်းများ ({totalStandardsMm} ချက်)
                 </h3>
                 <p className="text-[12px] text-[#4B5563]">
                   Showing{' '}
                   <span className="font-mono font-semibold text-[#111827]">
                     {filteredGroups.reduce((acc, g) => acc + g.items.length, 0)}
                   </span>{' '}
-                  of 23 rules grouped by category
+                  of {totalStandardsCount} rules grouped by category
                 </p>
               </div>
               <div className="relative w-full sm:w-72">
