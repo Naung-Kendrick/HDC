@@ -6,7 +6,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 
 ## 1. File & Workbook Structure Rules
 
-1. **Supported File Formats**: `.xlsx`, `.xls`, `.csv` (UTF-8 encoding, max file size `10 MB`).
+1. **Supported File Formats**: `.xlsx`, `.csv` (UTF-8 encoding, max file size `10 MB`). Legacy `.xls` files are blocked for security — re-save as `.xlsx`.
 2. **Single Sheet Only (Strict)**:
    - An Excel workbook **must contain only 1 sheet** (`workbook.SheetNames.length === 1`).
    - Any workbook containing **2 or more sheets** (`sheetNames.length > 1`) **fails verification** (`isValid = false`), triggers the red failure state, and blocks Verified file export.
@@ -43,7 +43,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 | 9 | `Previous ID No.` | `previous_id_no` | ယခင်အမှတ်စဉ် | Conditional | Myanmar NRC or Regional/Legacy Code | `၁၃/နမတ(နိုင်)၀၅၀၉၈၃` / `E/KME-292998` |
 | 10 | `Ta'ang Land ID No.` | `taang_land_id_no` | တအာင်းပြည်မြေအမှတ် | Conditional | `"No - "` + `15–19` English digits only | `No - 01001412000123456` |
 | 11 | `Nationality` | `nationality` | လူမျိုး | **Yes** | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
-| 12 | `Resident Status` | `resident_status` | နေထိုင်ခွင့်အဆင့် | No | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
+| 12 | `Resident Status` | `resident_status` | နေထိုင်ခွင့်အဆင့် | **Yes** | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
 | 13 | `Religious` | `religious` | ဘာသာ | **Yes** | Strict TPS dictionary (5 values ONLY) | `ဗုဒ္ဓ` / `ခရစ်ယာန်` / `အစ္စလာမ်` / `ဟိန္ဒူ` / `နတ်` |
 | 14 | `House NO.` | `house_no` | အိမ်နံပါတ် | No | Myanmar or English digits/text (`House No.` supported) | `၁၂` / `12` |
 | 15 | `Ward / Village / Group` | `ward_village_group` | ရပ်ကွက်/ရွာ/အုပ်စု | **Yes** | Myanmar Unicode + English comma `,` | `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု` |
@@ -134,10 +134,10 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - Female-only relationships (`ဇနီး`, `မိခင်`, `သမီး`, `ချွေးမ`, `အစ်မ`, `ညီမ`, `အဘွား`, `အဒေါ်`, `တူမ`, `ခယ်မ`, `ယောက္ခမ`, `မိထွေး`, `မယားပါသမီး`, `လင်ပါသမီး`, `မွေးစားသမီး`, `မွေးစားမိခင်`) cannot have `gender === 'က'` or `'ကျား'`.
 - **Gender vs. Name Prefix Consistency (Warning)**:
   - Warns when names starting with `ဦး`, `မောင်`, `ကို`, `မိုင်း`, `စိုင်း`, `ခွန်`, or `ဆလိုင်း` have `gender === 'မ'`.
-  - Warns when names starting with `ဒေါ်`, `လွေး`, `နန်း`, or `မ` (excluding `မောင်`, `မိုင်း`, `မင်း`, `မြတ်`, `မြင့်`, `မိုး`) have `gender` of `'က'` or `'ကျား'`.
+  - Warns when names starting with `ဒေါ်`, `လွေး`, `နန်း`, or `မ` (excluding `မောင်`, `မိုင်း`, `မင်း`, `မြတ်`, `မြင့်`, `မိုး`, `မြ`, `မာန်`, `မာဃ`) have `gender` of `'က'` or `'ကျား'`.
 
 ### 4.3 `Ta'ang Land ID No.` (`taang_land_id_no`)
-- **Optional**: Must be left **completely blank** if the person does not yet have a Ta'ang Land ID card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`).
+- **Per-Person Optional / Per-Household Minimum 1 Required**: Leave blank for individual members who do not yet have a card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`). However, **every household must have at least 1 member with a valid full `Ta'ang Land ID No.`** (`requireSmartCardPerHousehold: true` by default — blocks Verified export as a hard error; can be toggled to warning-only legacy review mode in the UI).
 - **Exact Prefix**: Must begin with `"No - "` (`N`, `o`, space, `-`, space).
 - **Digits**: Remainder must be **English digits only** (`/^[0-9]+$/`), with length **15 to 19 digits** (`numericPart.length >= 15 && numericPart.length <= 19`).
 - **Example**: `No - 01001412000123456`
@@ -301,25 +301,32 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
    - **Duplicate Person (`Name` + `Date of birth` + `Father's Name`)**: when all 3 normalized fields are non-empty and match across 2+ rows, flags all conflicting rows.
 3. **File-Level Location & Prefix Consistency**
    - **Single District & Single Township per File (Hard Error)**: More than 1 unique `district` or `township` triggers a hard error listing conflicting values, counts, and row numbers.
-   - **Multiple `Ward / Village / Group` or `Household No.` Prefix Drift (Warning)**: Lists each value and its row count so minor spelling typos are spotted immediately.
+   - **Segment-Level Myanmar Fuzzy Typo Detector**:
+     - Splits `ward_village_group` by `,` into `wardSegments`, `groupSegments`, and `villageSegments` (plus `hnPrefixes`), tracking row lists and unique household sets.
+     - Normalizes text via `stripLocationSuffix` and `toMyanmarSkeleton` (strips tone marks `း`, `့`, `ံ`, normalizes `ါ→ာ`, `ီ→ိ`, `ူ→ု`, removes spaces/parentheses/hyphens).
+     - False-positive guard (`isDistinctLegitimatePair`): skips pairs differing by numbers (e.g. `မိုင်းဘော်(၁)` vs `မိုင်းဘော်(၂)`) or standard locality modifiers (`အထက်`/`အောက်`, `အရှေ့`/`အနောက်`, `တောင်`/`မြောက်`, `ဟောင်း`/`သစ်`, `ကြီး`/`လေး`, `မ`/`ခွဲ`).
+     - Close typos on wards/groups, villages, or `Household No.` prefixes flag a **hard error** on **every affected row** showing household and row counts for both the typo and dominant spelling. Completely distinct second wards/groups emit a **warning**; distinct multi-village group files produce no false-positive warnings.
 4. **File Integrity Summary (`fileSummary`)**
-   - Returns `uniqueHouseholds`, `headCount`, `totalPeople`, `maleCount`, `femaleCount`, `uniqueDistricts`, `uniqueTownships`, `uniqueLocations`, `uniqueReligions`, `uniqueNationalities`, `missingSequenceNumbers`, and `mergedCellRanges`.
+   - Returns `uniqueHouseholds`, `headCount`, `householdsWithSmartCard`, `householdsWithoutSmartCard`, `smartCardPeopleCount`, `householdSmartCardCoveragePct`, `totalPeople`, `maleCount`, `femaleCount`, `uniqueDistricts`, `uniqueTownships`, `uniqueLocations`, `uniqueGroups`, `uniqueWards`, `uniqueVillages`, `uniqueReligions`, `uniqueNationalities`, `missingSequenceNumbers`, and `mergedCellRanges`.
 
 ---
 
 ## 7. Verified Output & File Naming Standard
 
-A file is eligible for **Verified Export** (`isAllClean = true`) **only when**:
+A file is eligible for **Verified Export** when there are **0 hard blockers**:
 1. `errors.length === 0`
-2. `warnings.length === 0`
-3. `sheetNames.length <= 1` (`!hasMultipleSheets`)
-4. `!hasMergedCells` (`mergedCellRanges.length === 0`)
-5. `headerAnalysis.missingStandardHeaders.length === 0`
+2. `sheetNames.length <= 1` (`!hasMultipleSheets`)
+3. `!hasMergedCells` (`mergedCellRanges.length === 0`)
+4. `headerAnalysis.missingStandardHeaders.length === 0`
+
+- If `warnings.length > 0` and there are **0 hard blockers**, the **"Ready with Warnings"** banner requires the user to tick the explicit confirmation checkbox before enabling the **Download Verified** button and revealing the Verified file name.
 
 ### Verified File Naming Convention
 ```text
 <Ward / Village / Group> - <Township> - <District> - <YYYY-MM-DD> - Verified.xlsx
 ```
 - Example: `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု - နမ္မတူ မြို့နယ် - မန်တုံ ခရိုင် - 2026-12-14 - Verified.xlsx`
-- Every header and cell written to the Verified `.xlsx` is sanitized to strip invisible zero-width and NBSP characters (`[\u200B-\u200D\uFEFF\u00A0]`) and collapse repeated spaces.
+- **Canonical TPS Headers**: Every recognized header is mapped back to its exact canonical header in `STANDARD_CSV_HEADERS` (e.g., `"House No."` → `"House NO."`, `"Previous Id"` → `"Previous ID No."`) so TPS `CsvUploader.jsx` never drops columns.
+- **Excel Date Handling**: `excelToJson` converts any `Date` instance produced by `cellDates: true` into Myanmar `dd.mm.yyyy` using UTC components (`getUTCDate`, `getUTCMonth() + 1`, `getUTCFullYear`).
+- **Sanitization & Security**: Every exported header and cell strips invisible zero-width and NBSP characters (`[\u200B-\u200D\uFEFF\u00A0]`), collapses repeated spaces, and neutralizes spreadsheet formula injection by prefixing values starting with `=`, `+`, `@`, `\t`, `\r`, or `-` (excluding a lone `'-'`) with `'`.
 - Styled `.xlsx` output uses `Pyidaungsu` font, systematic column widths, alternating household group shading, frozen header row, center-aligned date/gender/ID/house-no columns, and left-aligned text columns.

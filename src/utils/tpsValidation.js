@@ -1119,6 +1119,22 @@ const NORMALIZED_HEADER_MAP = Object.fromEntries(
 
 const resolveHeaderKey = (h) => NORMALIZED_HEADER_MAP[normalizeHeaderText(h)] || null;
 
+const KEY_TO_CANONICAL_HEADER = {};
+for (const header of STANDARD_CSV_HEADERS) {
+  const key = resolveHeaderKey(header);
+  if (key && !KEY_TO_CANONICAL_HEADER[key]) {
+    KEY_TO_CANONICAL_HEADER[key] = header;
+  }
+}
+
+export const formatDateCellToMyanmar = (val) => {
+  if (!(val instanceof Date) || Number.isNaN(val.getTime())) return '';
+  const dd = String(val.getUTCDate()).padStart(2, '0');
+  const mm = String(val.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = String(val.getUTCFullYear());
+  return arabicToMyanmarDigits(`${dd}.${mm}.${yyyy}`);
+};
+
 export const MYANMAR_FIELDS = [
   { key: 'name', label: 'အမည်' },
   { key: 'fathers_name', label: 'အဖေရဲ့အမည်' },
@@ -1165,7 +1181,12 @@ export const excelToJson = (file) => {
         const sheetNames = workbook.SheetNames || [];
         const firstSheet = workbook.Sheets[sheetNames[0]];
         const merges = Array.isArray(firstSheet?.['!merges']) ? firstSheet['!merges'] : [];
-        const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+        const rawRows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+        const jsonData = rawRows.map((row) =>
+          Array.isArray(row)
+            ? row.map((val) => (val instanceof Date ? formatDateCellToMyanmar(val) : val))
+            : row
+        );
         resolve({ jsonData, sheetNames, merges });
       } catch (err) {
         reject(err);
@@ -1182,9 +1203,90 @@ const cleanText = (val) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+export const stripLocationSuffix = (seg) =>
+  cleanText(seg)
+    .replace(/\s+(ရပ်ကွက်|အုပ်စု|ရွာ)$/, '')
+    .trim();
+
+export const toMyanmarSkeleton = (text) => {
+  if (!text) return '';
+  return String(text)
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+    // Strip tone marks: visarga (း), dot-below (့), anusvara (ံ)
+    .replace(/[\u1038\u1037\u1036]/g, '')
+    // Normalize vowel length pairs: ါ->ာ, ီ->ိ, ူ->ု
+    .replace(/\u102B/g, '\u102C')
+    .replace(/\u102E/g, '\u102D')
+    .replace(/\u1030/g, '\u102F')
+    // Collapse whitespace and remove parentheses/hyphens for skeleton comparison only
+    .replace(/[\s()\-–—]/g, '');
+};
+
+const LOCALITY_MODIFIER_PAIRS = [
+  ['အထက်', 'အောက်'],
+  ['အရှေ့', 'အနောက်'],
+  ['တောင်', 'မြောက်'],
+  ['ဟောင်း', 'သစ်'],
+  ['ကြီး', 'လေး'],
+  ['မ', 'ခွဲ'],
+];
+
+const hasLocalityModifier = (str, mod) => {
+  if (mod.length === 1) {
+    const esc = mod.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:\\(\\s*${esc}\\s*\\)|(?:^|\\s)${esc}(?=\\s|$)|${esc}$)`).test(str);
+  }
+  return str.includes(mod);
+};
+
+const stripLocalityModifier = (str, mod) => {
+  const esc = mod.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (mod.length === 1) {
+    return str
+      .replace(new RegExp(`(?:\\(\\s*${esc}\\s*\\)|(?:^|\\s)${esc}(?=\\s|$)|${esc}$)`, 'g'), '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return str
+    .replace(new RegExp(`(?:\\(\\s*${esc}\\s*\\)|${esc})`, 'g'), '')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+export const isDistinctLegitimatePair = (baseA, baseB) => {
+  const a = cleanText(baseA);
+  const b = cleanText(baseB);
+  if (!a || !b) return false;
+
+  // 1. Differing ward/village numbers (e.g. မိုင်းဘော်(၁) vs မိုင်းဘော်(၂), ပန်လုံ ၁ vs ပန်လုံ ၂)
+  const digitsA = (myanmarToArabicDigits(a).match(/\d+/g) || []).join(',');
+  const digitsB = (myanmarToArabicDigits(b).match(/\d+/g) || []).join(',');
+  if ((digitsA || digitsB) && digitsA !== digitsB) {
+    return true;
+  }
+
+  // 2. Standard Myanmar locality modifier pairs (e.g. ဟောင်း/သစ်, အထက်/အောက်, ကြီး/လေး)
+  for (const [mod1, mod2] of LOCALITY_MODIFIER_PAIRS) {
+    const aHas1 = hasLocalityModifier(a, mod1);
+    const aHas2 = hasLocalityModifier(a, mod2);
+    const bHas1 = hasLocalityModifier(b, mod1);
+    const bHas2 = hasLocalityModifier(b, mod2);
+
+    if ((aHas1 && !aHas2 && bHas2 && !bHas1) || (aHas2 && !aHas1 && bHas1 && !bHas2)) {
+      const coreA = toMyanmarSkeleton(stripLocalityModifier(a, aHas1 ? mod1 : mod2));
+      const coreB = toMyanmarSkeleton(stripLocalityModifier(b, bHas1 ? mod1 : mod2));
+      if (coreA && coreA === coreB) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+};
+
 const MALE_NAME_PREFIXES = ['ဦး', 'မောင်', 'ကို', 'မိုင်း', 'စိုင်း', 'ခွန်', 'ဆလိုင်း'];
 const FEMALE_NAME_PREFIXES = ['ဒေါ်', 'လွေး', 'နန်း'];
-const MALE_MA_EXCEPTIONS = ['မောင်', 'မိုင်း', 'မင်း', 'မြတ်', 'မြင့်', 'မိုး'];
+const MALE_MA_EXCEPTIONS = ['မောင်', 'မိုင်း', 'မင်း', 'မြတ်', 'မြင့်', 'မိုး', 'မြ', 'မာန်', 'မာဃ'];
 
 const checkGenderNamePrefixWarning = (name, gender) => {
   const n = cleanText(name);
@@ -1282,7 +1384,13 @@ export const processData = (rawData, meta = {}) => {
     headers.forEach((header, i) => {
       const key = resolveHeaderKey(header);
       if (key) {
-        rowData[key] = row[i] !== undefined ? String(row[i]).trim() : '';
+        const rawCell = row[i];
+        rowData[key] =
+          rawCell instanceof Date
+            ? formatDateCellToMyanmar(rawCell)
+            : rawCell !== undefined && rawCell !== null
+              ? String(rawCell).trim()
+              : '';
       }
     });
 
@@ -1349,6 +1457,7 @@ export const processData = (rawData, meta = {}) => {
     if (!parsedRow.gender || parsedRow.gender.trim() === '') missingFields.push('ကျား/မ');
     if (!parsedRow.household_relationship || parsedRow.household_relationship.trim() === '') missingFields.push('တော်စပ်ပုံ');
     if (!cleanText(parsedRow.nationality)) missingFields.push('လူမျိုး');
+    if (!cleanText(parsedRow.resident_status)) missingFields.push('နေထိုင်ခွင့်အဆင့်');
     if (!cleanText(parsedRow.religious)) missingFields.push('ဘာသာ');
 
     const spellingIssues = [];
@@ -1513,11 +1622,20 @@ export const processData = (rawData, meta = {}) => {
   const districtRowsMap = new Map();
   const townshipRowsMap = new Map();
   const locationCountMap = new Map();
-  const locationFirstRowMap = new Map();
-  const hnPrefixCountMap = new Map();
-  const hnPrefixFirstRowMap = new Map();
+  const wardSegments = new Map();
+  const groupSegments = new Map();
+  const villageSegments = new Map();
+  const hnPrefixes = new Map();
   const religionCountMap = new Map();
   const nationalityCountMap = new Map();
+
+  const trackSegment = (map, value, item, hnKey) => {
+    if (!value) return;
+    if (!map.has(value)) map.set(value, { rows: [], households: new Set() });
+    const entry = map.get(value);
+    entry.rows.push(item);
+    if (hnKey && hnKey !== 'UNKNOWN-1') entry.households.add(hnKey);
+  };
 
   let headCount = 0;
   let maleCount = 0;
@@ -1556,8 +1674,7 @@ export const processData = (rawData, meta = {}) => {
       const prefixMatch = hnKey.match(/^(.+?)\s*[-–—]\s*[0-9၀-၉]+$/);
       if (prefixMatch) {
         const prefix = prefixMatch[1].trim();
-        hnPrefixCountMap.set(prefix, (hnPrefixCountMap.get(prefix) || 0) + 1);
-        if (!hnPrefixFirstRowMap.has(prefix)) hnPrefixFirstRowMap.set(prefix, { rowNumber, data });
+        trackSegment(hnPrefixes, prefix, item, hnKey);
       }
     }
 
@@ -1612,7 +1729,13 @@ export const processData = (rawData, meta = {}) => {
     const locVal = cleanText(data.ward_village_group);
     if (locVal) {
       locationCountMap.set(locVal, (locationCountMap.get(locVal) || 0) + 1);
-      if (!locationFirstRowMap.has(locVal)) locationFirstRowMap.set(locVal, { rowNumber, data });
+      const segments = locVal.split(',').map((s) => cleanText(s)).filter(Boolean);
+      for (const seg of segments) {
+        const segType = detectWardVillageGroupType(seg);
+        if (segType === 'ward') trackSegment(wardSegments, seg, item, hnKey);
+        else if (segType === 'group') trackSegment(groupSegments, seg, item, hnKey);
+        else if (segType === 'village') trackSegment(villageSegments, seg, item, hnKey);
+      }
     }
     const relVal = cleanText(data.religious);
     if (relVal) religionCountMap.set(relVal, (religionCountMap.get(relVal) || 0) + 1);
@@ -1620,7 +1743,22 @@ export const processData = (rawData, meta = {}) => {
     if (natVal) nationalityCountMap.set(natVal, (nationalityCountMap.get(natVal) || 0) + 1);
   }
 
-  // Rule 1B: Exactly 1 ဦးစီး per household
+  const hasValidSmartCard = (row) => {
+    const val = cleanText(row?.taang_land_id_no);
+    if (!val) return false;
+    const lower = val.toLowerCase();
+    if (val === '-' || val === '—' || lower === 'n/a' || lower === 'na' || val === 'မရှိ') {
+      return false;
+    }
+    return validateTaangLandId(val) === null;
+  };
+
+  const requireSmartCardPerHousehold = meta.requireSmartCardPerHousehold !== false;
+  let householdsWithSmartCard = 0;
+  let householdsWithoutSmartCard = 0;
+  let smartCardPeopleCount = 0;
+
+  // Rule 1B: Exactly 1 ဦးစီး per household + Household Smart Card requirement
   for (const [hnKey, members] of householdGroups.entries()) {
     const heads = members.filter((m) => m.rawRel === 'ဦးစီး');
     if (heads.length > 1) {
@@ -1643,6 +1781,21 @@ export const processData = (rawData, meta = {}) => {
         firstMember.data.household_relationship,
         `အိမ်ထောင်စု "${hnKey}" တွင် အိမ်ထောင်ဦးစီး (ဦးစီး) မပါရှိပါ — အိမ်ထောင်စုတစ်ခုလျှင် ဦးစီး (၁) ဦး မဖြစ်မနေ ရှိရပါမည် (Household "${hnKey}" has 0 heads; exactly 1 "ဦးစီး" is required)`
       );
+    }
+
+    const validSmartCardMembers = members.filter((m) => hasValidSmartCard(m.data));
+    smartCardPeopleCount += validSmartCardMembers.length;
+    if (validSmartCardMembers.length > 0) {
+      householdsWithSmartCard++;
+    } else {
+      householdsWithoutSmartCard++;
+      const target = heads[0] || members[0];
+      const msg = `အိမ်ထောင်စု "${hnKey}" (အဖွဲ့ဝင် ${arabicToMyanmarDigits(members.length)} ဦး) တွင် တအာင်းပြည်မြေအမှတ် (Smart Card) ရှိသူ တစ်ဦးမျှ မပါဝင်ပါ — အိမ်ထောင်စုတစ်စုလျှင် Smart Card လုပ်ထားသူ အနည်းဆုံး (၁) ဦး မဖြစ်မနေ ပါဝင်ရပါမည် (Household "${hnKey}" has 0 valid Smart Card holders; at least 1 member per household must have a valid Ta'ang Land ID No.)`;
+      if (requireSmartCardPerHousehold) {
+        addRowError(target.rowNumber, target.data, 'တအာင်းပြည်မြေအမှတ် (အထစ)', hnKey, msg);
+      } else {
+        addWarning(target.rowNumber, target.data, 'တအာင်းပြည်မြေအမှတ် (အထစ)', hnKey, msg);
+      }
     }
   }
 
@@ -1788,34 +1941,100 @@ export const processData = (rawData, meta = {}) => {
     }
   }
 
-  // Rule 3B: Multiple Ward / Village / Group or Household No. Prefix Drift (Warning)
-  if (locationCountMap.size > 1) {
-    const sortedLocs = mapToSortedCounts(locationCountMap);
-    const summaryStr = sortedLocs.map((x) => `"${x.value}" (${x.count} rows)`).join('၊ ');
-    const driftedLoc = sortedLocs[sortedLocs.length - 1].value;
-    const anchor = locationFirstRowMap.get(driftedLoc);
-    addWarning(
-      anchor.rowNumber,
-      anchor.data,
-      'ရပ်ကွက်/ရွာ/အုပ်စု',
-      driftedLoc,
-      `ဖိုင်အတွင်း ရပ်ကွက်/ရွာ/အုပ်စု အမည်ကွဲများ တွေ့ရှိပါသည်: ${summaryStr} — စာလုံးပေါင်း မှားယွင်းမှု ရှိ/မရှိ စစ်ဆေးပါ (Multiple Ward/Village/Group values detected)`
+  // Rule 3B: Segment-Level Myanmar Fuzzy Typo Detector
+  const sortSegmentEntries = (segMap) =>
+    Array.from(segMap.entries()).sort(
+      (a, b) => b[1].households.size - a[1].households.size || b[1].rows.length - a[1].rows.length
     );
-  }
 
-  if (hnPrefixCountMap.size > 1) {
-    const sortedPrefixes = mapToSortedCounts(hnPrefixCountMap);
-    const summaryStr = sortedPrefixes.map((x) => `"${x.value}" (${x.count} rows)`).join('၊ ');
-    const driftedPrefix = sortedPrefixes[sortedPrefixes.length - 1].value;
-    const anchor = hnPrefixFirstRowMap.get(driftedPrefix);
-    addWarning(
-      anchor.rowNumber,
-      anchor.data,
-      'အိမ်ထောင်စုနံပါတ် ရှေ့ဆက်',
-      driftedPrefix,
-      `အိမ်ထောင်စုနံပါတ် ရှေ့ဆက် (Prefix) တစ်ခုထက်ပို၍ တွေ့ရှိပါသည်: ${summaryStr} — စာလုံးပေါင်း ကွဲလွဲမှု ရှိ/မရှိ စစ်ဆေးပါ (Multiple Household No. prefixes detected)`
-    );
-  }
+  const checkSingleEntitySegments = (segMap, fieldLabel, entityLabelMm, entityLabelEn) => {
+    if (segMap.size <= 1) return;
+    const sorted = sortSegmentEntries(segMap);
+    const [dominant, domEntry] = sorted[0];
+    const baseDom = stripLocationSuffix(dominant);
+    const domHH = domEntry.households.size;
+    const domRows = domEntry.rows.length;
+    const fullBreakdown = sorted
+      .map(([val, e]) => `"${val}" (${e.households.size} အထစ / ${e.rows.length} ကြောင်း)`)
+      .join('၊ ');
+
+    for (let i = 1; i < sorted.length; i++) {
+      const [minor, minorEntry] = sorted[i];
+      const baseMinor = stripLocationSuffix(minor);
+      const minorHH = minorEntry.households.size;
+      const minorRows = minorEntry.rows.length;
+
+      const isCloseTypo =
+        !isDistinctLegitimatePair(baseMinor, baseDom) &&
+        (toMyanmarSkeleton(baseMinor) === toMyanmarSkeleton(baseDom) ||
+          (Math.min(baseMinor.length, baseDom.length) >= 3 &&
+            getLevenshteinDistance(baseMinor, baseDom) <= 2));
+
+      if (isCloseTypo) {
+        const msg = `ရပ်ကွက်/အုပ်စုအမည် "${minor}" (${minorHH} အထစ / ${minorRows} ကြောင်း) သည် ဤဖိုင်တွင် အများဆုံးသုံးထားသော "${dominant}" (${domHH} အထစ / ${domRows} ကြောင်း) နှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — အုပ်စု/ရပ်ကွက် သီးခြားမကွဲသွားစေရန် "${dominant}" ဟု ပြင်ဆင်ပါ (Possible spelling typo of "${dominant}")`;
+        for (const rowItem of minorEntry.rows) {
+          addRowError(rowItem.rowNumber, rowItem.data, fieldLabel, minor, msg);
+        }
+      } else {
+        const anchor = minorEntry.rows[0];
+        addWarning(
+          anchor.rowNumber,
+          anchor.data,
+          fieldLabel,
+          minor,
+          `ဖိုင်အတွင်း ${entityLabelMm} တစ်ခုထက်ပို၍ တွေ့ရှိပါသည်: ${fullBreakdown} (Multiple distinct ${entityLabelEn} values detected)`
+        );
+      }
+    }
+  };
+
+  const checkMultiEntityFuzzyTypos = (segMap, fieldLabel, entityLabelMm, entityLabelEn) => {
+    if (segMap.size <= 1) return;
+    const sorted = sortSegmentEntries(segMap);
+    const flaggedMinors = new Set();
+
+    for (let i = 0; i < sorted.length; i++) {
+      const [dominant, domEntry] = sorted[i];
+      const baseDom = stripLocationSuffix(dominant);
+      const domHH = domEntry.households.size;
+      const domRows = domEntry.rows.length;
+
+      for (let j = i + 1; j < sorted.length; j++) {
+        const [minor, minorEntry] = sorted[j];
+        if (flaggedMinors.has(minor)) continue;
+        const baseMinor = stripLocationSuffix(minor);
+        if (isDistinctLegitimatePair(baseMinor, baseDom)) continue;
+
+        const isSkeletonMatch = toMyanmarSkeleton(baseMinor) === toMyanmarSkeleton(baseDom);
+        const isCloseEdit =
+          Math.min(baseMinor.length, baseDom.length) >= 3 &&
+          getLevenshteinDistance(baseMinor, baseDom) <= 2 &&
+          minorEntry.households.size < domEntry.households.size;
+
+        if (isSkeletonMatch || isCloseEdit) {
+          flaggedMinors.add(minor);
+          const minorHH = minorEntry.households.size;
+          const minorRows = minorEntry.rows.length;
+          const msg = `${entityLabelMm} "${minor}" (${minorHH} အထစ / ${minorRows} ကြောင်း) သည် ဤဖိုင်တွင် အများဆုံးသုံးထားသော "${dominant}" (${domHH} အထစ / ${domRows} ကြောင်း) နှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — သီးခြားမကွဲသွားစေရန် "${dominant}" ဟု ပြင်ဆင်ပါ (Possible spelling typo of ${entityLabelEn} "${dominant}")`;
+          for (const rowItem of minorEntry.rows) {
+            addRowError(rowItem.rowNumber, rowItem.data, fieldLabel, minor, msg);
+          }
+        }
+      }
+    }
+  };
+
+  checkSingleEntitySegments(wardSegments, 'ရပ်ကွက်/ရွာ/အုပ်စု', 'ရပ်ကွက်', 'wards');
+  checkSingleEntitySegments(groupSegments, 'ရပ်ကွက်/ရွာ/အုပ်စု', 'အုပ်စု', 'village groups');
+  checkMultiEntityFuzzyTypos(villageSegments, 'ရပ်ကွက်/ရွာ/အုပ်စု', 'ကျေးရွာအမည်', 'village');
+  checkMultiEntityFuzzyTypos(hnPrefixes, 'အိမ်ထောင်စုနံပါတ်', 'အိမ်ထောင်စုနံပါတ် ရှေ့ဆက်', 'Household No. prefix');
+
+  const segmentMapToSummary = (segMap) =>
+    sortSegmentEntries(segMap).map(([value, entry]) => ({
+      value,
+      count: entry.rows.length,
+      households: entry.households.size,
+    }));
 
   const errors = [];
   const validRows = [];
@@ -1835,15 +2054,27 @@ export const processData = (rawData, meta = {}) => {
   );
   const hasMergedCells = mergedCellRanges.length > 0;
 
+  const householdSmartCardCoveragePct =
+    householdGroups.size > 0
+      ? Math.round((householdsWithSmartCard / householdGroups.size) * 100)
+      : 0;
+
   const fileSummary = {
     uniqueHouseholds: householdGroups.size,
     headCount,
+    householdsWithSmartCard,
+    householdsWithoutSmartCard,
+    smartCardPeopleCount,
+    householdSmartCardCoveragePct,
     totalPeople: processedCount,
     maleCount,
     femaleCount,
     uniqueDistricts: mapToSortedCounts(new Map(Array.from(districtRowsMap.entries()).map(([k, v]) => [k, v.length]))),
     uniqueTownships: mapToSortedCounts(new Map(Array.from(townshipRowsMap.entries()).map(([k, v]) => [k, v.length]))),
     uniqueLocations: mapToSortedCounts(locationCountMap),
+    uniqueGroups: segmentMapToSummary(groupSegments),
+    uniqueWards: segmentMapToSummary(wardSegments),
+    uniqueVillages: segmentMapToSummary(villageSegments),
     uniqueReligions: mapToSortedCounts(religionCountMap),
     uniqueNationalities: mapToSortedCounts(nationalityCountMap),
     missingSequenceNumbers,
@@ -1934,10 +2165,16 @@ const estimateDisplayLength = (val) => {
 
 const sanitizeExportCell = (val) => {
   if (val === null || val === undefined) return '';
-  return String(val)
+  const raw = val instanceof Date ? formatDateCellToMyanmar(val) : String(val);
+  const cleaned = raw
     .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+  if (cleaned === '' || cleaned === '-') return cleaned;
+  if (/^[=+@\t\r\-]/.test(cleaned)) {
+    return `'${cleaned}`;
+  }
+  return cleaned;
 };
 
 export const createVerifiedWorkbook = (rawData, checkResults) => {
@@ -1953,18 +2190,24 @@ export const createVerifiedWorkbook = (rawData, checkResults) => {
   }
 
   const headers = rawHeaders.slice(0, colCount);
+  const colKeys = headers.map((h) => resolveHeaderKey(h));
+  const canonicalHeaders = headers.map((h, i) =>
+    colKeys[i] && KEY_TO_CANONICAL_HEADER[colKeys[i]]
+      ? KEY_TO_CANONICAL_HEADER[colKeys[i]]
+      : h
+  );
+
   const dataRows = rawData
     .slice(1)
     .map((row) => Array.from({ length: colCount }, (_, c) => sanitizeExportCell(row[c])))
     .filter((row) => row.some((cell) => cell !== ''));
 
-  const aoa = [headers, ...dataRows];
+  const aoa = [canonicalHeaders, ...dataRows];
   const ws = StyledXLSX.utils.aoa_to_sheet(aoa);
 
-  const colKeys = headers.map((h) => resolveHeaderKey(h));
   const hnColIdx = colKeys.indexOf('household_no');
 
-  const colWidths = headers.map((h, cIdx) => {
+  const colWidths = canonicalHeaders.map((h, cIdx) => {
     let maxLen = estimateDisplayLength(h);
     for (const row of dataRows) {
       maxLen = Math.max(maxLen, estimateDisplayLength(row[cIdx]));
@@ -2143,31 +2386,33 @@ export const exportErrorReport = (checkResults, fileName) => {
     ['မှန်ကန်သောလိုင်းများ:', checkResults.validRows.length],
     ...(checkResults.fileSummary
       ? [
-          ['အထစ အရေအတွက် (Unique Households):', checkResults.fileSummary.uniqueHouseholds],
-          ['ဦးစီး အရေအတွက် (Head Count):', checkResults.fileSummary.headCount],
-          ['ကျား / မ (Male / Female):', `${checkResults.fileSummary.maleCount} / ${checkResults.fileSummary.femaleCount}`],
-          ...(checkResults.fileSummary.missingSequenceNumbers?.length > 0
-            ? [['ကျော်သွားသော အထစ နံပါတ်များ:', checkResults.fileSummary.missingSequenceNumbers.join(', ')]]
-            : []),
-        ]
+        ['အထစ အရေအတွက် (Unique Households):', checkResults.fileSummary.uniqueHouseholds],
+        ['ဦးစီး အရေအတွက် (Head Count):', checkResults.fileSummary.headCount],
+        ['Smart Card ပါရှိသည့် အထစ:', `${checkResults.fileSummary.householdsWithSmartCard ?? 0} (${checkResults.fileSummary.householdSmartCardCoveragePct ?? 0}%)`],
+        ['Smart Card မပါသေးသည့် အထစ:', checkResults.fileSummary.householdsWithoutSmartCard ?? 0],
+        ['ကျား / မ (Male / Female):', `${checkResults.fileSummary.maleCount} / ${checkResults.fileSummary.femaleCount}`],
+        ...(checkResults.fileSummary.missingSequenceNumbers?.length > 0
+          ? [['ကျော်သွားသော အထစ နံပါတ်များ:', checkResults.fileSummary.missingSequenceNumbers.join(', ')]]
+          : []),
+      ]
       : []),
     ...(hasMultipleSheets
       ? [[
-          'Sheet အရေအတွက် အမှား:',
-          `Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပါသည် (${checkResults.sheetNames.join(', ')}) — Sheet (၁) ခုတည်းသာ ရှိရပါမည်`,
-        ]]
+        'Sheet အရေအတွက် အမှား:',
+        `Sheet ${checkResults.sheetNames.length} ခု ပါဝင်နေပါသည် (${checkResults.sheetNames.join(', ')}) — Sheet (၁) ခုတည်းသာ ရှိရပါမည်`,
+      ]]
       : []),
     ...(hasMergedCells
       ? [[
-          'Merge Cells အမှား:',
-          `ပေါင်းစပ်ထားသော Cell များ (${checkResults.mergedCellRanges.join(', ')}) တွေ့ရှိပါသည် — Merge Cells မပြုလုပ်ရပါ`,
-        ]]
+        'Merge Cells အမှား:',
+        `ပေါင်းစပ်ထားသော Cell များ (${checkResults.mergedCellRanges.join(', ')}) တွေ့ရှိပါသည် — Merge Cells မပြုလုပ်ရပါ`,
+      ]]
       : []),
     ...(missingHeaders.length > 0
       ? [[
-          'မပြည့်စုံသော Header များ:',
-          missingHeaders.join(', '),
-        ]]
+        'မပြည့်စုံသော Header များ:',
+        missingHeaders.join(', '),
+      ]]
       : []),
   ];
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
@@ -2250,7 +2495,7 @@ export const playNotificationSound = (isSuccess) => {
     if (!AudioContext) return;
     const ctx = new AudioContext();
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      ctx.resume().catch(() => { });
     }
 
     if (isSuccess) {
@@ -2273,7 +2518,7 @@ export const playNotificationSound = (isSuccess) => {
         osc.stop(ctx.currentTime + startTimes[i] + durations[i]);
       });
 
-      setTimeout(() => ctx.close().catch(() => {}), 900);
+      setTimeout(() => ctx.close().catch(() => { }), 900);
     } else {
       // Distinct descending failed-verification alert melody (E4 -> D4 -> C4 -> C4 -> A3 -> G3)
       const notes = [329.63, 293.66, 261.63, 261.63, 220.00, 196.00];
@@ -2294,7 +2539,7 @@ export const playNotificationSound = (isSuccess) => {
         osc.stop(ctx.currentTime + startTimes[i] + durations[i]);
       });
 
-      setTimeout(() => ctx.close().catch(() => {}), 1600);
+      setTimeout(() => ctx.close().catch(() => { }), 1600);
     }
   } catch (err) {
     console.warn('Audio playback failed:', err);

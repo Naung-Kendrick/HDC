@@ -17,6 +17,7 @@ import {
   Users,
   Home,
   MapPin,
+  CreditCard,
 } from 'lucide-react';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
@@ -55,13 +56,16 @@ const ValidationResults = ({
     checkResults.headerAnalysis &&
       checkResults.headerAnalysis.missingStandardHeaders.length > 0
   );
-  const isAllClean =
-    checkResults.isValid &&
-    !hasErrors &&
-    !hasWarnings &&
-    !hasMultipleSheets &&
-    !hasMergedCells &&
-    !hasMissingColumns;
+  const hasHardBlockers =
+    !checkResults.isValid ||
+    hasErrors ||
+    hasMultipleSheets ||
+    hasMergedCells ||
+    hasMissingColumns;
+  const isAllClean = !hasHardBlockers && !hasWarnings;
+
+  const [warningsAccepted, setWarningsAccepted] = useState(false);
+  const canDownloadVerified = !hasHardBlockers && (!hasWarnings || warningsAccepted);
 
   const [activeTab, setActiveTab] = useState(
     hasErrors ? 'errors' : hasWarnings ? 'warnings' : 'valid'
@@ -80,6 +84,7 @@ const ValidationResults = ({
           ? 'warnings'
           : 'valid'
     );
+    setWarningsAccepted(false);
     setSearchTerm('');
     setFieldFilter('ALL');
     setWarningFieldFilter('ALL');
@@ -263,11 +268,17 @@ const ValidationResults = ({
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-          {isAllClean && onDownloadVerified && (
+          {!hasHardBlockers && onDownloadVerified && (
             <button
               type="button"
+              disabled={!canDownloadVerified}
               onClick={onDownloadVerified}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#15803D] hover:bg-[#166534] text-white border border-[#15803D] text-[13px] font-semibold transition-colors active:scale-[0.98] w-full sm:w-auto"
+              title={
+                !canDownloadVerified
+                  ? 'Confirm all warnings in the banner below before downloading'
+                  : 'Download Verified Excel'
+              }
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#15803D] hover:bg-[#166534] disabled:bg-[#9CA3AF] disabled:border-[#9CA3AF] disabled:cursor-not-allowed text-white border border-[#15803D] text-[13px] font-semibold transition-colors active:scale-[0.98] disabled:active:scale-100 w-full sm:w-auto"
             >
               <Download size={15} />
               <span>စစ်ဆေးပြီးဖိုင် ဒေါင်းလုဒ်လုပ်ရန် (Download Verified)</span>
@@ -433,15 +444,34 @@ const ValidationResults = ({
           className="border border-[#FDE68A] bg-[#FFFBEB] flex"
         >
           <div className="w-1.5 flex-shrink-0 bg-[#D97706]" />
-          <div className="p-4 flex items-start gap-3">
+          <div className="p-4 flex items-start gap-3 w-full">
             <AlertTriangle size={22} className="text-[#D97706] flex-shrink-0 mt-0.5" />
-            <div>
+            <div className="w-full min-w-0">
               <h3 className="text-[15px] font-semibold text-[#78350F] my-myanmar">
                 သတိပေးချက်များ တွေ့ရှိပါသည် (Ready with Warnings)
               </h3>
               <p className="text-[13px] text-[#92400E] mt-0.5 my-myanmar">
-                သတိပေးချက်များကို ဦးစွာစစ်ဆေးပြီးမှ ဆက်လက်ဆောင်ရွက်ပါ။
+                အမှား (Hard Errors) မရှိပါ — သတိပေးချက်များကို စစ်ဆေးပြီး မှန်ကန်ကြောင်း အောက်ပါအကွက်တွင် အတည်ပြုမှသာ Verified Excel ဒေါင်းလုဒ်လုပ်နိုင်ပါမည်။
               </p>
+              <label className="mt-3 flex items-start gap-2.5 cursor-pointer select-none bg-white/80 border border-[#FDE68A] px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={warningsAccepted}
+                  onChange={(e) => setWarningsAccepted(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#15803D] flex-shrink-0 cursor-pointer"
+                />
+                <span className="text-[12.5px] font-medium text-[#78350F] my-myanmar">
+                  သတိပေးချက်များအားလုံးကို စစ်ဆေးပြီး မှန်ကန်ကြောင်း အတည်ပြုပါသည် (I have reviewed all warnings and confirm this file is ready for export)
+                </span>
+              </label>
+              {warningsAccepted && verifiedFileName && (
+                <p className="text-[12px] text-[#14532D] mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold">Verified File Name:</span>
+                  <code className="px-2 py-0.5 bg-white border border-[#BBF7D0] font-mono text-[12px] text-[#14532D] break-all leading-relaxed">
+                    {verifiedFileName}
+                  </code>
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -509,7 +539,7 @@ const ValidationResults = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px]">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-[13px]">
               {/* Total People & Gender */}
               <div className="bg-[#FAFAFA] border border-[#E5E7EB] p-3 flex items-start gap-2.5">
                 <Users size={16} className="text-[#1E40AF] flex-shrink-0 mt-0.5" />
@@ -561,6 +591,45 @@ const ValidationResults = ({
                     {hhMismatch
                       ? 'အိမ်ထောင်စုအရေအတွက်နှင့် ဦးစီးအရေအတွက် မကိုက်ညီပါ'
                       : 'အိမ်ထောင်စုတစ်ခုလျှင် ဦးစီး (၁) ဦး ကိုက်ညီပါသည်'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Household Smart Card Coverage */}
+              <div
+                className={`border p-3 flex items-start gap-2.5 ${
+                  (fs.householdsWithoutSmartCard || 0) > 0
+                    ? 'bg-[#FEF2F2] border-[#FECACA]'
+                    : 'bg-[#FAFAFA] border-[#E5E7EB]'
+                }`}
+              >
+                <CreditCard
+                  size={16}
+                  className={`flex-shrink-0 mt-0.5 ${
+                    (fs.householdsWithoutSmartCard || 0) > 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-[12px] text-[#4B5563] my-myanmar">
+                    Smart Card ပါရှိသည့် အထစ
+                  </p>
+                  <p
+                    className={`text-[16px] font-semibold font-mono tabular-nums mt-0.5 ${
+                      (fs.householdsWithoutSmartCard || 0) > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'
+                    }`}
+                  >
+                    {fs.householdsWithSmartCard ?? 0} / {fs.uniqueHouseholds} ({fs.householdSmartCardCoveragePct ?? 0}%)
+                  </p>
+                  <p
+                    className={`text-[11px] my-myanmar mt-0.5 ${
+                      (fs.householdsWithoutSmartCard || 0) > 0
+                        ? 'text-[#991B1B] font-medium'
+                        : 'text-[#166534]'
+                    }`}
+                  >
+                    {(fs.householdsWithoutSmartCard || 0) > 0
+                      ? `Smart Card မပါသေးသည့် အထစ ${fs.householdsWithoutSmartCard} စု`
+                      : `Smart Card ကိုင်ဆောင်သူ စုစုပေါင်း ${fs.smartCardPeopleCount ?? 0} ဦး`}
                   </p>
                 </div>
               </div>

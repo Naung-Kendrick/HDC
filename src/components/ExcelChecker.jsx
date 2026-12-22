@@ -29,6 +29,8 @@ const ExcelChecker = ({ soundEnabled = true }) => {
   const [loading, setLoading] = useState(false);
   const [fileName, setFileName] = useState(null);
   const [rawSheetData, setRawSheetData] = useState(null);
+  const [sheetMeta, setSheetMeta] = useState({ sheetNames: [], merges: [] });
+  const [requireSmartCardPerHousehold, setRequireSmartCardPerHousehold] = useState(true);
   const [checkResults, setCheckResults] = useState(null);
   const [uploadError, setUploadError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -54,14 +56,32 @@ const ExcelChecker = ({ soundEnabled = true }) => {
   const processFile = async (file) => {
     if (!file) return;
 
-    const validExtensions = ['.xlsx', '.xls', '.csv'];
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.xls')) {
+      setUploadError(
+        'လုံခြုံရေးအရ .xls ဖိုင်ဟောင်းများကို လက်မခံတော့ပါ — Excel တွင် .xlsx အဖြစ် Save As ပြောင်းပြီး ပြန်တင်ပါ။ (Legacy .xls files are blocked for security; please save as .xlsx and re-upload.)'
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const validExtensions = ['.xlsx', '.csv'];
     const hasValidExtension = validExtensions.some((ext) =>
-      file.name.toLowerCase().endsWith(ext)
+      lowerName.endsWith(ext)
     );
 
     if (!hasValidExtension) {
       setUploadError(
-        'ဖိုင်အမျိုးအစား မမှန်ကန်ပါ — Excel (.xlsx, .xls) သို့မဟုတ် CSV (.csv) ဖိုင်ကိုသာ တင်သွင်းပါ။ (Please upload .xlsx, .xls, or .csv)'
+        'ဖိုင်အမျိုးအစား မမှန်ကန်ပါ — Excel (.xlsx) သို့မဟုတ် CSV (.csv) ဖိုင်ကိုသာ တင်သွင်းပါ။ (Please upload .xlsx or .csv)'
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const MAX_FILE_SIZE = 10 * 1024 * 1024;
+    if (file.size > MAX_FILE_SIZE) {
+      setUploadError(
+        'ဖိုင်အရွယ်အစား 10MB ထက် ကျော်လွန်နေပါသည် — ဖိုင်ကို အပိုင်းခွဲ၍ တင်သွင်းပါ။ (File size exceeds 10MB limit. Please split the file and re-upload.)'
       );
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -89,8 +109,13 @@ const ExcelChecker = ({ soundEnabled = true }) => {
         merges = parsed.merges || [];
       }
 
-      const results = processData(jsonData, { sheetNames, merges });
+      const results = processData(jsonData, {
+        sheetNames,
+        merges,
+        requireSmartCardPerHousehold,
+      });
       setRawSheetData(jsonData);
+      setSheetMeta({ sheetNames, merges });
       setCheckResults(results);
 
       const isSuccess =
@@ -151,12 +176,33 @@ const ExcelChecker = ({ soundEnabled = true }) => {
     }
   };
 
+  const handleToggleSmartCardPolicy = (nextVal) => {
+    setRequireSmartCardPerHousehold(nextVal);
+    if (rawSheetData) {
+      const updated = processData(rawSheetData, {
+        sheetNames: sheetMeta.sheetNames,
+        merges: sheetMeta.merges,
+        requireSmartCardPerHousehold: nextVal,
+      });
+      setCheckResults(updated);
+      const isSuccess =
+        updated.isValid &&
+        updated.errors.length === 0 &&
+        updated.warnings.length === 0 &&
+        !(updated.sheetNames && updated.sheetNames.length > 1) &&
+        !updated.hasMergedCells &&
+        (updated.headerAnalysis?.missingStandardHeaders?.length || 0) === 0;
+      triggerFlash(isSuccess ? 'success' : 'error');
+    }
+  };
+
   const resetChecker = () => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     setFlashState(null);
     setCheckResults(null);
     setFileName(null);
     setRawSheetData(null);
+    setSheetMeta({ sheetNames: [], merges: [] });
     setUploadError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -221,7 +267,7 @@ const ExcelChecker = ({ soundEnabled = true }) => {
       <input
         id="hdc-file-upload"
         type="file"
-        accept=".xlsx,.xls,.csv"
+        accept=".xlsx,.csv"
         className="sr-only"
         onChange={handleFileUpload}
         disabled={loading}
@@ -259,7 +305,7 @@ const ExcelChecker = ({ soundEnabled = true }) => {
               ဖိုင်အသစ်ကို ဤနေရာတွင် ချပါ (Drop to validate new file)
             </p>
             <p className="text-[12px] text-[#4B5563] mt-1">
-              Supports .XLSX, .XLS, and .CSV
+              Supports .XLSX and .CSV (Max 10MB)
             </p>
           </div>
         </div>
@@ -335,15 +381,46 @@ const ExcelChecker = ({ soundEnabled = true }) => {
                         .XLSX
                       </span>
                       <span className="px-2.5 py-1 bg-white border border-[#E5E7EB] text-[11px] font-mono font-medium text-[#111827]">
-                        .XLS
-                      </span>
-                      <span className="px-2.5 py-1 bg-white border border-[#E5E7EB] text-[11px] font-mono font-medium text-[#111827]">
                         .CSV
+                      </span>
+                      <span className="px-2.5 py-1 bg-white border border-[#E5E7EB] text-[11px] font-mono text-[#4B5563]">
+                        MAX 10MB
                       </span>
                     </div>
                   </>
                 )}
               </label>
+
+              {/* Household Smart Card Policy Toggle */}
+              <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex items-center justify-between gap-3">
+                <label
+                  htmlFor="smart-card-policy-toggle-pre"
+                  className="text-[12.5px] text-[#111827] my-myanmar cursor-pointer select-none leading-snug"
+                >
+                  အိမ်ထောင်စုတစ်စုလျှင် Smart Card အနည်းဆုံး (၁) ဦး မဖြစ်မနေစစ်မည်{' '}
+                  <span className="text-[#4B5563] font-sans">
+                    (Require ≥1 Smart Card per Household — Strict)
+                  </span>
+                </label>
+                <button
+                  id="smart-card-policy-toggle-pre"
+                  type="button"
+                  role="switch"
+                  aria-checked={requireSmartCardPerHousehold}
+                  onClick={() => handleToggleSmartCardPolicy(!requireSmartCardPerHousehold)}
+                  className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${
+                    requireSmartCardPerHousehold
+                      ? 'bg-[#15803D] border-[#15803D]'
+                      : 'bg-[#D1D5DB] border-[#9CA3AF]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                      requireSmartCardPerHousehold ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           </section>
 
@@ -354,35 +431,64 @@ const ExcelChecker = ({ soundEnabled = true }) => {
 
       {/* Results State */}
       {checkResults && (
-        <ValidationResults
-          fileName={fileName}
-          checkResults={checkResults}
-          loading={loading}
-          verifiedFileName={
-            checkResults.isValid &&
-            checkResults.errors.length === 0 &&
-            checkResults.warnings.length === 0 &&
-            !checkResults.hasMultipleSheets &&
-            !checkResults.hasMergedCells &&
-            (checkResults.headerAnalysis?.missingStandardHeaders?.length || 0) === 0
-              ? buildVerifiedFileName(checkResults, fileName)
-              : null
-          }
-          onDownloadVerified={
-            rawSheetData &&
-            checkResults.isValid &&
-            checkResults.errors.length === 0 &&
-            checkResults.warnings.length === 0 &&
-            !checkResults.hasMultipleSheets &&
-            !checkResults.hasMergedCells &&
-            (checkResults.headerAnalysis?.missingStandardHeaders?.length || 0) === 0
-              ? () => downloadVerifiedFile(rawSheetData, checkResults, fileName)
-              : null
-          }
-          onDownloadErrorReport={() => exportErrorReport(checkResults, fileName)}
-          onReupload={triggerFileSelect}
-          onReset={resetChecker}
-        />
+        <div className="space-y-3">
+          <div className="bg-white border border-[#E5E7EB] px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <label
+              htmlFor="smart-card-policy-toggle-results"
+              className="text-[12.5px] text-[#111827] my-myanmar cursor-pointer select-none leading-snug"
+            >
+              အိမ်ထောင်စုတစ်စုလျှင် Smart Card အနည်းဆုံး (၁) ဦး မဖြစ်မနေစစ်မည်{' '}
+              <span className="text-[#4B5563] font-sans">
+                (Require ≥1 Smart Card per Household — Strict)
+              </span>
+            </label>
+            <button
+              id="smart-card-policy-toggle-results"
+              type="button"
+              role="switch"
+              aria-checked={requireSmartCardPerHousehold}
+              onClick={() => handleToggleSmartCardPolicy(!requireSmartCardPerHousehold)}
+              className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border transition-colors ${
+                requireSmartCardPerHousehold
+                  ? 'bg-[#15803D] border-[#15803D]'
+                  : 'bg-[#D1D5DB] border-[#9CA3AF]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                  requireSmartCardPerHousehold ? 'translate-x-4' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+          <ValidationResults
+            fileName={fileName}
+            checkResults={checkResults}
+            loading={loading}
+            verifiedFileName={
+              checkResults.isValid &&
+              checkResults.errors.length === 0 &&
+              !checkResults.hasMultipleSheets &&
+              !checkResults.hasMergedCells &&
+              (checkResults.headerAnalysis?.missingStandardHeaders?.length || 0) === 0
+                ? buildVerifiedFileName(checkResults, fileName)
+                : null
+            }
+            onDownloadVerified={
+              rawSheetData &&
+              checkResults.isValid &&
+              checkResults.errors.length === 0 &&
+              !checkResults.hasMultipleSheets &&
+              !checkResults.hasMergedCells &&
+              (checkResults.headerAnalysis?.missingStandardHeaders?.length || 0) === 0
+                ? () => downloadVerifiedFile(rawSheetData, checkResults, fileName)
+                : null
+            }
+            onDownloadErrorReport={() => exportErrorReport(checkResults, fileName)}
+            onReupload={triggerFileSelect}
+            onReset={resetChecker}
+          />
+        </div>
       )}
     </div>
   );
