@@ -5,6 +5,7 @@ import rabbit from 'rabbit-node';
 import {
   checkOccupationRow,
   detectIntraFileOccupationTypos,
+  normalizeOccupationText,
 } from './occupationSpellCheck.js';
 
 const { zg2uni } = rabbit;
@@ -186,14 +187,11 @@ export const isAllowedEnglishOccupation = (text) => {
 
 export const normalizeOccupation = (text) => {
   if (text === null || text === undefined) return '';
-  let s = String(text);
-  s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
-  s = s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
-  const trimmed = s.trim();
-  if (isAllowedEnglishOccupation(trimmed)) {
+  const cleaned = normalizeOccupationText(text);
+  if (isAllowedEnglishOccupation(cleaned)) {
     return 'လက်ဖက်';
   }
-  return s.replace(/\s+/g, ' ').trim();
+  return cleaned;
 };
 
 export const normalizeDateOfBirth = (text) => {
@@ -1498,7 +1496,7 @@ export const processData = (rawData, meta = {}) => {
       fathers_name: cell('fathers_name'),
       mothers_name: cell('mothers_name'),
       household_relationship: cell('household_relationship'),
-      occupation: cell('occupation'),
+      occupation: normalizeOccupation(cell('occupation')),
       previous_id_no: cell('previous_id_no'),
       taang_land_id_no: cell('taang_land_id_no'),
       nationality: cell('nationality'),
@@ -2580,7 +2578,18 @@ export const createVerifiedWorkbook = (rawData, checkResults) => {
 
   const dataRows = rawData
     .slice(1)
-    .map((row) => Array.from({ length: colCount }, (_, c) => sanitizeExportCell(row[c])))
+    .map((row) =>
+      Array.from({ length: colCount }, (_, c) => {
+        const cellVal =
+          colKeys[c] === 'occupation' &&
+          row[c] !== null &&
+          row[c] !== undefined &&
+          !(row[c] instanceof Date)
+            ? normalizeOccupation(String(row[c]))
+            : row[c];
+        return sanitizeExportCell(cellVal);
+      })
+    )
     .filter((row) => row.some((cell) => cell !== ''));
 
   const aoa = [canonicalHeaders, ...dataRows];

@@ -11,16 +11,57 @@ import {
   ALLOWED_ENGLISH_OCCUPATIONS_LIST,
   ALLOWED_ENGLISH_OCCUPATIONS_LOWER,
   OCCUPATION_TYPO_ALIASES,
+  OCCUPATION_AUTO_NORMALIZE_MAP,
   OCCUPATION_JUNK_VALUES,
 } from '../data/myanmarOccupationDict.js';
 
-// ============ INTERNAL HELPERS ============
+// ============ OCCUPATION NORMALIZATION & INTERNAL HELPERS ============
 
-const cleanOccupationText = (val) =>
-  String(val ?? '')
-    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+/**
+ * Normalizes character/encoding/visual-order glitches and unambiguous variant spellings
+ * on Occupation values at input/import/export time without losing specific job titles.
+ */
+export const normalizeOccupationText = (val) => {
+  if (val === null || val === undefined) return '';
+  let s = String(val)
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+  if (!s || s === '-' || s === '—') return s;
+
+  // 1. Character / encoding / visual-order fixes:
+  // - စျေး / ေစ◌ျး → ဈေး (including visual-order ေစျးေရာင်း → ဈေးရောင်း)
+  s = s.replace(/\u1031(?:\u1005[\u103B\u103C\u107E]?|\u1008)\u1038\u1031\u101B\u102C\u1004\u103A\u1038/g, 'ဈေးရောင်း');
+  s = s.replace(/\u1031(?:\u1005[\u103B\u103C\u107E]?|\u1008)\u1038/g, 'ဈေး');
+  s = s.replace(/\u1005\u103B\u1031\u1038/g, 'ဈေး');
+
+  // - ျပု → ပြု (visual-order medial before ပု when not attached to a preceding bare consonant, e.g. သူနာျပု → သူနာပြု)
+  s = s.replace(/(^|[^\u1000-\u1021])[\u103B\u103C\u107E]\u1015\u102F/g, '$1ပြု');
+
+  // - ဥ် → ဉ် (e.g. ယာဥ်မောင်း → ယာဉ်မောင်း)
+  s = s.replace(/\u1025\u103A/g, '\u1009\u103A');
+  s = s.replace(/\u1025\u1039/g, '\u1009\u1039');
+
+  // - လ္ဘက် → လက်ဖက် (e.g. လ္ဘက် → လက်ဖက်, လ္ဘက်ခြောက်ရောင်းဝယ်ရေး → လက်ဖက်ခြောက်ရောင်းဝယ်ရေး)
+  s = s.replace(/\u101C\u1039\u1018\u1000\u103A/g, 'လက်ဖက်');
+
+  // Normalize slash spacing for slash-variants before map lookup (e.g. "ရောင်း / ဝယ်" → "ရောင်း/ဝယ်")
+  const slashCompact = s.replace(/\s*\/\s*/g, '/');
+  if (Object.prototype.hasOwnProperty.call(OCCUPATION_AUTO_NORMALIZE_MAP, slashCompact)) {
+    return OCCUPATION_AUTO_NORMALIZE_MAP[slashCompact];
+  }
+
+  // 2. Exact typo / variant canonicalization
+  if (Object.prototype.hasOwnProperty.call(OCCUPATION_AUTO_NORMALIZE_MAP, s)) {
+    return OCCUPATION_AUTO_NORMALIZE_MAP[s];
+  }
+
+  return s;
+};
+
+const cleanOccupationText = (val) => normalizeOccupationText(val);
 
 const levenshteinDistance = (a, b) => {
   if (a === b) return 0;
@@ -274,12 +315,12 @@ export const checkOccupationRow = (rawOccupation, rawGender) => {
 
   const gender = cleanOccupationText(rawGender);
 
-  // ── Hard Error A: Cross-column paste errors (Gender / Relationship / Nationality / Religion) ──
+  // ── Hard Error A: Cross-column paste & non-occupation relationship/status errors ──
   if (OCCUPATION_JUNK_VALUES.has(occ)) {
     return {
       severity: 'error',
       field: 'အလုပ်အကိုင်',
-      issue: `အလုပ်အကိုင် အကွက်တွင် "${occ}" သည် အခြားကော်လံ (ကျား/မ၊ တော်စပ်ပုံ၊ လူမျိုး သို့မဟုတ် ဘာသာ) မှ မှားယွင်းကူးထည့်မိသော တန်ဖိုးဖြစ်နေပါသည် — မှန်ကန်သော အလုပ်အကိုင်ကို ပြန်လည်ဖြည့်သွင်းပါ (Invalid cross-column value "${occ}" in Occupation)`,
+      issue: `အလုပ်အကိုင် အကွက်တွင် "${occ}" သည် အလုပ်အကိုင်မဟုတ်သော တန်ဖိုး (ကျား/မ၊ တော်စပ်ပုံ၊ လူမျိုး၊ ဘာသာ သို့မဟုတ် အခြေအနေဖော်ပြချက်) ဖြစ်နေပါသည် — မှန်ကန်သော အလုပ်အကိုင်ကို ပြန်လည်ဖြည့်သွင်းပါ (Non-occupation value "${occ}" in Occupation)`,
     };
   }
 

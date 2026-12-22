@@ -170,17 +170,19 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
      - `[township]/[series letter]-[5–6 digits]`: `RGN/A-123456`, `MDY/N-045678`
      - Optional duplicate suffix: `MDY-123456(D)`, `BG-123456/D`
 
-### 4.5 `Occupation` (`occupation`) — Offline 3-Layer Spell-Check System
-- **Optional** (blank or `'-'` emits a non-blocking Warning under `အလုပ်အကိုင် (ဗလာ)` and is counted in `fileSummary.blankOccupationCount`).
-- Allows **Myanmar Unicode**, **English**, or **mixed Myanmar/English** job titles (e.g. `တောင်သူ`, `လက်ဖက်`, `ရေဆေးခုံ`, `ကချင်စာသင်ဆရာ`, `NGO`, `NGO Staff`, `Self-Employed`).
+### 4.5 `Occupation` (`occupation`) — Auto-Normalization & Offline 3-Layer Spell-Check System
+- **Required / Non-Blank** (blank or `'-'` triggers a Hard Error under `အလုပ်အကိုင် (ဗလာ)` and is counted in `fileSummary.blankOccupationCount`); **free-text entry remains open** for rare/specific local occupations while preserving each person's exact job title for TPS ISCO grouping.
+- Allows **Myanmar Unicode**, **English**, or **mixed Myanmar/English** job titles (e.g. `တောင်သူ`, `လက်ဖက်`, `ရေဆေးခုံ`, `ကချင်စာသင်ဆရာ`, `တအာင်း လ.ဝ.က`, `TLA`, `NGO`, `NGO Staff`, `Self-Employed`).
+- **Auto-Normalization on Import & Verified Export (`normalizeOccupation` / `normalizeOccupationText`)**:
+  - **Character / encoding / visual-order fixes**: `စျေး` / `ေစ◌ျး` → `ဈေး` (`စျေးရောင်း`, `ေစျးေရာင်း`, `စျေးသည်`), `ျပု` → `ပြု` (`သူနာျပု` → `သူနာပြု`), `ဥ်` → `ဉ်` (`ယာဥ်မောင်း` → `ယာဉ်မောင်း`), `လ္ဘက်` → `လက်ဖက်` (`လ္ဘက်`, `လ္ဘက်ခြောက်ရောင်းဝယ်ရေး`).
+  - **Variant canonicalization**: `တာင်သူ` / `တောသူ` → `တောင်သူ`, `တာင်ယာ` / `တောင်ယား` → `တောင်ယာ`, `ကျပန်` → `ကျပန်း`, `ကားမောင်` → `ကားမောင်း`, `ယဉ်မောင်း` → `ယာဉ်မောင်း`, `ဝပ်ရှောပ့်` / `ဝပ်ရှော` → `ဝပ်ရှော့`, `အမှုတောင်ဆောင်` → `အမှုတော်ဆောင်`, `သင်အုပ်ဆရာ` → `သင်းအုပ်ဆရာ`, `ရဟန်` → `ရဟန်း`, `သာသနားဘောင်` → `သာသနာ့ဘောင်`, `ကျောင်းသူး` → `ကျောင်းသူ`, `ဆောင်လုပ်ရေး` → `ဆောက်လုပ်ရေး`, `ရောင်း/ဝယ်` / `အရောင်း/ဝယ်` / `အရောင်း/အဝယ်` → `ရောင်းဝယ်`.
 - Still enforces **no Zawgyi** and **valid Myanmar diacritic ordering** on any Myanmar characters present (Hard Error).
 - **Hard Error Guards** (block Verified `.xlsx` export):
-  - **Cross-Column Junk Paste (`အလုပ်အကိုင်`)**: Rejects values belonging to Gender/Relationship/Religion columns (`က`, `မ`, `ကျား`, `ဦးစီး`, `ဇနီး`, `ခင်ပွန်း`, `သား`, `သမီး`, `ဗုဒ္ဓ`, `ဗုဒ္ဓဘာသာ`, `ခရစ်ယာန်`, `အစ္စလာမ်`, `ဟိန္ဒူ`, `နတ်`) as well as pure numbers or punctuation (`123`, `...`).
+  - **Non-Occupation / Cross-Column Junk (`အလုပ်အကိုင်`)**: Rejects relationship, status, gender, nationality, or religion values entered in Occupation (`က`, `မ`, `ကျား`, `ဦးစီး`, `ဇနီး`, `ခင်ပွန်း`, `သား`, `သမီး`, `မြေး`, `ခရီးထွက်`, `ကိုးကန့်`, `ဗုဒ္ဓ`, `ဗုဒ္ဓဘာသာ`, `ခရစ်ယာန်`, `အစ္စလာမ်`, `ဟိန္ဒူ`, `နတ်`), unsupported foreign scripts (e.g. Thai `[\u0E00-\u0E7F]`), single-character stray inputs, and pure numbers or punctuation (`123`, `...`).
   - **Gender vs. Occupation Consistency (`ကျား/မ နှင့် အလုပ်အကိုင်`)**: `ကျောင်းသား` with `gender === 'မ'` or `ကျောင်းသူ` with `gender === 'က'` / `'ကျား'` is rejected as a **Hard Error**.
-- **Layer 1 — Offline Myanmar Dictionary + Compound Segmentation + English Allowlist (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
-  - Exact matches in `CANONICAL_OCCUPATIONS` (248+ standard Myanmar & local Ta'ang region jobs) or `ALLOWED_ENGLISH_OCCUPATIONS` (150+ case-insensitive job words & acronyms) pass immediately.
-  - Compound local Myanmar jobs (e.g., `ကချင်စာသင်ဆရာ`, `ဆိုင်ကယ်စက်ပြင်`, `သတ္တုတွင်းလုပ်သား`, `လျှပ်စစ်ပြုပြင်ရေး`) are verified via **Forward Longest-Match Segmentation** against `CANONICAL_OCCUPATIONS ∪ MYANMAR_WORD_COMPONENTS` (463+ morphemes), while dotted Myanmar abbreviations (e.g. `သ.တ.လ`) are exempted.
-  - Unrecognized residual segments emit a gentle non-blocking Warning with closest Myanmar/English suggestions so rare legitimate local jobs are never blocked.
+- **Layer 1 — Offline Myanmar Dictionary + Compound Segmentation + English Allowlist (`အလုပ်အကိုင် စာလုံးပေါင်း`)**:
+  - Exact matches in `CANONICAL_OCCUPATIONS` (345+ standard Myanmar & local Mantong/Ta'ang region jobs) or `ALLOWED_ENGLISH_OCCUPATIONS` (150+ case-insensitive job words & acronyms including `TSYU`, `TLA`) pass immediately.
+  - Compound local Myanmar jobs (e.g., `ကချင်စာသင်ဆရာ`, `ဆိုင်ကယ်စက်ပြင်`, `သတ္တုတွင်းလုပ်သား`, `လျှပ်စစ်ပြုပြင်ရေး`) are verified via **Forward Longest-Match Segmentation** against `CANONICAL_OCCUPATIONS ∪ MYANMAR_WORD_COMPONENTS` (490+ morphemes), while dotted Myanmar abbreviations (e.g. `သ.တ.လ`, `တအာင်း လ.ဝ.က`) are supported.
 - **Layer 2 — Real-Word & Format Typo Alias Map (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
   - Catches real-world TPS field typos with canonical suggestions (e.g. `N.G.O` / `N..G.O` / `ngo` → `NGO`, `I.N.G.O` → `INGO`, `ကုပ္မဏီဝန်ထမ်း` → `ကုမ္ပဏီဝန်ထမ်း`, `စဉ်ပင်ဝန်ထမ်း` → `စည်ပင်ဝန်ထမ်း`, `သံဗန်း` → `သံပန်း`, `ပန်းထိမ်` → `ပန်းတိမ်`, `မှိခို` → `မှီခို`, `တောင်သု` → `တောင်သူ`, `လက်ဖတ်` → `လက်ဖက်`, `ပန်းရန်` → `ပန်းရံ`, `ယဉ်မောင်း` → `ယာဉ်မောင်း`, `သာသနာဝန်ထမ်း` → `သာသနာ့ဝန်ထမ်း`).
 - **Layer 3 — Intra-File Fuzzy Typo Detection (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:

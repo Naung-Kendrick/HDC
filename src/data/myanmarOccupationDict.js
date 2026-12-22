@@ -36,9 +36,7 @@ export const CANONICAL_OCCUPATIONS_LIST = [
   // Trade, Retail & Services
   'ရောင်းဝယ်',
   'ဈေးရောင်း',
-  'စျေးရောင်း',
   'ဈေးသည်',
-  'စျေးသည်',
   'ကုန်သည်',
   'ကုန်သွယ်ရေး',
   'ဆိုင်ရှင်',
@@ -342,6 +340,35 @@ export const CANONICAL_OCCUPATIONS_LIST = [
   'ဥပဒေဝန်ထမ်း',
   'ဥပဒေရေးရာဝန်ထမ်း',
   'TSYU',
+
+  // Mantong District Dataset (50,742-record expansion — newly discovered valid occupations)
+  'ရဟန်းတော်',
+  'ဘုန်းကြီးဝတ်',
+  'အသင်းတော်ဆရာ',
+  'ဘာသာရေးဆရာ',
+  'အမှုတော်ဆောင်',
+  'သာသနာ',
+  'သာသနာ့ဘောင်',
+  'လက်ဖက်ခြံ',
+  'စိုက်ပျိုးရေးကျောင်း',
+  'ထမင်းဆိုင်',
+  'လက်သည်းဆိုင်',
+  'လက်ဖက်ခြောက်ရောင်းဝယ်ရေး',
+  'ဆိုင်ရောင်း',
+  'ကျန်းမာရေး',
+  'ဆေးဆရာမ',
+  'အထက်တန်းသူနာပြု',
+  'ပညာရေး',
+  'တရုတ်ပညာရေး',
+  'ကွန်ပျူတာဆရာမ',
+  'ပန်းရံဆရာ',
+  'ဝရိန်လုပ်ငန်း',
+  'ခေါက်ဆွဲဆန်ရုံ',
+  'TLA',
+  'စစ်သား',
+  'တအာင်း လ.ဝ.က',
+  'လျှပ်စစ်လိုင်း',
+  'ကွန်ပျူတာ',
 ];
 
 export const CANONICAL_OCCUPATIONS = new Set(CANONICAL_OCCUPATIONS_LIST);
@@ -428,7 +455,6 @@ export const MYANMAR_WORD_COMPONENTS_LIST = [
   'စခန်း',
   'ကွင်း',
   'ဈေး',
-  'စျေး',
   'ပွဲရုံ',
   'ဂိုဒေါင်',
   'သိုလှောင်ရုံ',
@@ -852,6 +878,10 @@ export const MYANMAR_WORD_COMPONENTS_LIST = [
   'ကန်ထရိုက်',
   'သမားတော်',
   'ရေးရာ',
+  'ဘောင်',
+  'လက်သည်း',
+  'စစ်သား',
+  'လိုင်း',
 ];
 
 export const MYANMAR_WORD_COMPONENTS = new Set(MYANMAR_WORD_COMPONENTS_LIST);
@@ -889,6 +919,7 @@ export const ALLOWED_ENGLISH_OCCUPATIONS_LIST = [
   'Co',
   'Ltd',
   'TSYU',
+  'TLA',
 
   // Common International Job Titles & Domains
   'Staff',
@@ -1057,7 +1088,6 @@ export const OCCUPATION_TYPO_ALIASES = {
   'ရောင်ဝယ်': 'ရောင်းဝယ်',
   'လက်ဖတ်': 'လက်ဖက်',
   'ပန်းရန်': 'ပန်းရံ',
-  'ယဉ်မောင်း': 'ယာဉ်မောင်း',
   'ပင်စင်စာ': 'ပင်စင်စား',
   'သာသနာဝန်ထမ်း': 'သာသနာ့ဝန်ထမ်း',
 
@@ -1099,8 +1129,33 @@ export const OCCUPATION_TYPO_ALIASES = {
 };
 
 /**
- * Cross-column paste errors that belong to Gender, Relationship, Nationality, or Religion columns.
- * Trigger Hard Errors when pasted into the Occupation column.
+ * Auto-normalization map for unambiguous Mantong District (50,742-record) typo/variant canonicalizations.
+ * Applied during input/import/export normalization while preserving specific job titles.
+ */
+export const OCCUPATION_AUTO_NORMALIZE_MAP = {
+  'တာင်သူ': 'တောင်သူ',
+  'တောသူ': 'တောင်သူ',
+  'တာင်ယာ': 'တောင်ယာ',
+  'တောင်ယား': 'တောင်ယာ',
+  'ကျပန်': 'ကျပန်း',
+  'ကားမောင်': 'ကားမောင်း',
+  'ယဉ်မောင်း': 'ယာဉ်မောင်း',
+  'ဝပ်ရှောပ့်': 'ဝပ်ရှော့',
+  'ဝပ်ရှော': 'ဝပ်ရှော့',
+  'အမှုတောင်ဆောင်': 'အမှုတော်ဆောင်',
+  'သင်အုပ်ဆရာ': 'သင်းအုပ်ဆရာ',
+  'ရဟန်': 'ရဟန်း',
+  'သာသနားဘောင်': 'သာသနာ့ဘောင်',
+  'ကျောင်းသူး': 'ကျောင်းသူ',
+  'ဆောင်လုပ်ရေး': 'ဆောက်လုပ်ရေး',
+  'ရောင်း/ဝယ်': 'ရောင်းဝယ်',
+  'အရောင်း/ဝယ်': 'ရောင်းဝယ်',
+  'အရောင်း/အဝယ်': 'ရောင်းဝယ်',
+};
+
+/**
+ * Cross-column paste & non-occupation status/relationship entries.
+ * Trigger Hard Errors when entered in the Occupation column.
  */
 export const OCCUPATION_JUNK_VALUES = new Set([
   'က',
@@ -1111,6 +1166,7 @@ export const OCCUPATION_JUNK_VALUES = new Set([
   'ခင်ပွန်း',
   'သား',
   'သမီး',
+  'မြေး',
   'ဗုဒ္ဓ',
   'ဗုဒ္ဓဘာသာ',
   'ခရစ်ယာန်',
@@ -1118,4 +1174,5 @@ export const OCCUPATION_JUNK_VALUES = new Set([
   'ဟိန္ဒူ',
   'နတ်',
   'ကိုးကန့်',
+  'ခရီးထွက်',
 ]);
