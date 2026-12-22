@@ -15,6 +15,7 @@ export default defineConfig({
         manualChunks: {
           xlsx: ['xlsx'],
           'xlsx-style': ['xlsx-js-style'],
+          'occupation-dict': ['./src/data/myanmarOccupationDict.js'],
           vendor: ['react', 'react-dom', 'framer-motion', 'lucide-react', 'papaparse'],
         },
       },

@@ -2,6 +2,10 @@ import * as XLSX from 'xlsx';
 import XLSXStylePkg from 'xlsx-js-style';
 import Papa from 'papaparse';
 import rabbit from 'rabbit-node';
+import {
+  checkOccupationRow,
+  detectIntraFileOccupationTypos,
+} from './occupationSpellCheck.js';
 
 const { zg2uni } = rabbit;
 const StyledXLSX = XLSXStylePkg?.utils ? XLSXStylePkg : XLSXStylePkg?.default || XLSXStylePkg;
@@ -107,6 +111,24 @@ export const normalizeTaangLandId = (text) => {
     return 'No - ' + s;
   }
   return s;
+};
+
+export const getCanonicalTaangLandIdKey = (rawValue) => {
+  const cleaned = String(rawValue ?? '')
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (cleaned === '-' || cleaned === '—' || lower === 'n/a' || lower === 'na' || cleaned === 'မရှိ') {
+    return null;
+  }
+  let s = myanmarToArabicDigits(cleaned);
+  s = s.replace(/[\s\-–—.,/_]+/g, '');
+  s = s.replace(/^no/i, '');
+  const canonicalDigits = s.replace(/\D/g, '');
+  if (!canonicalDigits) return null;
+  return `No - ${canonicalDigits}`;
 };
 
 export const normalizePreviousId = (text) => {
@@ -1299,6 +1321,39 @@ const MALE_NAME_PREFIXES = ['ဦး', 'မောင်', 'ကို', 'မို
 const FEMALE_NAME_PREFIXES = ['ဒေါ်', 'လွေး', 'နန်း'];
 const MALE_MA_EXCEPTIONS = ['မောင်', 'မိုင်း', 'မင်း', 'မြတ်', 'မြင့်', 'မိုး', 'မြ', 'မာန်', 'မာဃ'];
 
+const DEPENDENT_NON_ADULT_OCCUPATIONS = new Set([
+  '',
+  '-',
+  'မှီခို',
+  'မရှိ',
+  'ကလေး',
+  'မူကြို',
+  'ကျောင်းသား',
+  'ကျောင်းသူ',
+]);
+
+const ADULT_LABOR_OCCUPATIONS = new Set([
+  'တောင်သူ',
+  'တောင်ယာ',
+  'လယ်ယာ',
+  'လက်ဖက်',
+  'ဝန်ထမ်း',
+  'ယာဉ်မောင်း',
+  'ကုန်သည်',
+  'ရောင်းဝယ်',
+  'ပင်စင်စား',
+]);
+
+const calculateExactAgeYears = (dobDate, refDate = new Date()) => {
+  if (!(dobDate instanceof Date) || Number.isNaN(dobDate.getTime())) return null;
+  let age = refDate.getFullYear() - dobDate.getFullYear();
+  const monthDiff = refDate.getMonth() - dobDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && refDate.getDate() < dobDate.getDate())) {
+    age--;
+  }
+  return age;
+};
+
 const checkGenderNamePrefixWarning = (name, gender) => {
   const n = cleanText(name);
   const g = cleanText(gender);
@@ -1363,13 +1418,25 @@ export const processData = (rawData, meta = {}) => {
   const errorByRow = new Map();
   const validRowByRow = new Map();
   const warnings = [];
+  const pendingRowOccErrors = new Map();
   const allRowsList = [];
+  const todayRef = new Date();
   let processedCount = 0;
+  let blankFathersNameCount = 0;
+  let blankMothersNameCount = 0;
+  let missingBothParentsCount = 0;
+  let blankOccupationCount = 0;
 
   const addRowError = (rowNumber, parsedRow, field, value, issue) => {
     validRowByRow.delete(rowNumber);
     if (errorByRow.has(rowNumber)) {
-      errorByRow.get(rowNumber).spellingIssues.push({ field, value, issue });
+      const existing = errorByRow.get(rowNumber).spellingIssues;
+      const alreadyExists = existing.some(
+        (e) => e.field === field && e.value === value && e.issue === issue
+      );
+      if (!alreadyExists) {
+        existing.push({ field, value, issue });
+      }
     } else {
       errorByRow.set(rowNumber, {
         rowNumber,
@@ -1379,15 +1446,6 @@ export const processData = (rawData, meta = {}) => {
         severity: 'error',
       });
     }
-  };
-
-  const addWarning = (rowNumber, data, field, value, issue) => {
-    warnings.push({
-      rowNumber,
-      data,
-      spellingIssues: [{ field, value, issue }],
-      severity: 'warning',
-    });
   };
 
   rows.forEach((row, index) => {
@@ -1456,7 +1514,8 @@ export const processData = (rawData, meta = {}) => {
 
     processedCount++;
     const rowNum = index + 2;
-    allRowsList.push({ rowNumber: rowNum, data: parsedRow, rawHn, rawRel });
+    const rowItem = { rowNumber: rowNum, data: parsedRow, rawHn, rawRel, dobDate: null, ageYears: null };
+    allRowsList.push(rowItem);
 
     const missingFields = [];
     if (!parsedRow.name || parsedRow.name.trim() === '') missingFields.push('အမည်');
@@ -1542,15 +1601,121 @@ export const processData = (rawData, meta = {}) => {
     });
     if (dobRes.error) {
       spellingIssues.push({ field: 'မွေးသက္ကရာဇ်', value: parsedRow.date_of_birth, issue: dobRes.error });
+    } else if (dobRes.date) {
+      rowItem.dobDate = dobRes.date;
+      rowItem.ageYears = calculateExactAgeYears(dobRes.date, todayRef);
+    }
+
+    const occClean = cleanText(parsedRow.occupation);
+    const fNameClean = cleanText(parsedRow.fathers_name);
+    const mNameClean = cleanText(parsedRow.mothers_name);
+    const hasFatherName = Boolean(fNameClean && fNameClean !== '-');
+    const hasMotherName = Boolean(mNameClean && mNameClean !== '-');
+
+    if (!hasFatherName) blankFathersNameCount++;
+    if (!hasMotherName) blankMothersNameCount++;
+
+    // At least one of Father's Name or Mother's Name is required (Hard Error if both are blank)
+    if (!hasFatherName && !hasMotherName) {
+      missingBothParentsCount++;
+      missingFields.push('အဖေ သို့မဟုတ် အမေအမည်');
+      spellingIssues.push({
+        field: 'အဖေ / အမေအမည်',
+        value: '(ဗလာ)',
+        issue: `အဖေရဲ့အမည် သို့မဟုတ် အမေရဲ့အမည် အနည်းဆုံးတစ်ခု မဖြစ်မနေ ဖြည့်သွင်းရပါမည် (At least Father's Name or Mother's Name is required)`,
+      });
+      hasCriticalError = true;
+    }
+
+    // Blank Occupation (Hard Error)
+    if (!occClean || occClean === '-') {
+      blankOccupationCount++;
+      spellingIssues.push({
+        field: 'အလုပ်အကိုင် (ဗလာ)',
+        value: occClean || '(ဗလာ)',
+        issue: `အလုပ်အကိုင် (Occupation) မဖြည့်သွင်းရသေးပါ — မဖြစ်မနေ ဖြည့်သွင်းပေးပါ (Occupation is blank)`,
+      });
+      hasCriticalError = true;
+    }
+
+    // Row-level Age & Family / Occupation Logic Checks (Hard Errors)
+    if (rowItem.ageYears !== null) {
+      const age = rowItem.ageYears;
+      const ageMm = arabicToMyanmarDigits(age);
+
+      // 2c: Underage Head or Spouse
+      if (age < 15 && (rawRel === 'ဦးစီး' || rawRel === 'ဇနီး' || rawRel === 'ခင်ပွန်း')) {
+        spellingIssues.push({
+          field: 'အသက် နှင့် တော်စပ်ပုံ',
+          value: `${rawRel} (${ageMm} နှစ်)`,
+          issue: `တော်စပ်ပုံ "${rawRel}" ၏ အသက်သည် ${ageMm} နှစ် (၁၅ နှစ်အောက်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Underage household head/spouse: ${age} years old)`,
+        });
+        hasCriticalError = true;
+      }
+
+      // 2d: Student Occupation vs. Age
+      if ((occClean === 'ကျောင်းသား' || occClean === 'ကျောင်းသူ') && (age < 4 || age > 30)) {
+        spellingIssues.push({
+          field: 'အသက် နှင့် အလုပ်အကိုင်',
+          value: `${occClean} (${ageMm} နှစ်)`,
+          issue: `အလုပ်အကိုင် "${occClean}" ဖြစ်သော်လည်း အသက် ${ageMm} နှစ် ဖြစ်နေပါသည် (ပုံမှန် ၄ မှ ၃၀ နှစ်အတွင်း) — မွေးသက္ကရာဇ် သို့မဟုတ် အလုပ်အကိုင်ကို ပြန်လည်စစ်ဆေးပါ (Unusual student age: ${age} years old)`,
+        });
+        hasCriticalError = true;
+      }
+
+      // 2e: Young Child with Adult Occupation
+      if (occClean && occClean !== '-') {
+        if (age < 6 && !DEPENDENT_NON_ADULT_OCCUPATIONS.has(occClean)) {
+          spellingIssues.push({
+            field: 'အသက် နှင့် အလုပ်အကိုင်',
+            value: `${occClean} (${ageMm} နှစ်)`,
+            issue: `အသက် ${ageMm} နှစ် (၆ နှစ်အောက်) ကလေးငယ်တွင် အလုပ်အကိုင် "${occClean}" ဖြည့်သွင်းထားပါသည် — မှန်ကန်မှု ရှိ/မရှိ ပြန်လည်စစ်ဆေးပါ (Young child age ${age} has non-dependent occupation "${occClean}")`,
+          });
+          hasCriticalError = true;
+        } else if (age < 10 && ADULT_LABOR_OCCUPATIONS.has(occClean)) {
+          spellingIssues.push({
+            field: 'အသက် နှင့် အလုပ်အကိုင်',
+            value: `${occClean} (${ageMm} နှစ်)`,
+            issue: `အသက် ${ageMm} နှစ် (၁၀ နှစ်အောက်) ကလေးငယ်တွင် လူကြီးအလုပ်အကိုင် "${occClean}" ဖြည့်သွင်းထားပါသည် — မှန်ကန်မှု ရှိ/မရှိ ပြန်လည်စစ်ဆေးပါ (Child under 10 age ${age} has adult occupation "${occClean}")`,
+          });
+          hasCriticalError = true;
+        }
+      }
+    }
+
+    // Offline 3-Layer Occupation Spell-Check (All findings enforced as Hard Errors)
+    if (!zawgyiFields.has('occupation')) {
+      const occCheck = checkOccupationRow(parsedRow.occupation, parsedRow.gender);
+      if (occCheck) {
+        if (occCheck.severity === 'error') {
+          spellingIssues.push({
+            field: occCheck.field,
+            value:
+              occCheck.field === 'ကျား/မ နှင့် အလုပ်အကိုင်'
+                ? `${parsedRow.gender} / ${parsedRow.occupation}`
+                : parsedRow.occupation,
+            issue: occCheck.issue,
+          });
+          hasCriticalError = true;
+        } else if (occCheck.severity === 'warning') {
+          pendingRowOccErrors.set(rowNum, {
+            rowNumber: rowNum,
+            data: parsedRow,
+            field: occCheck.field,
+            value: parsedRow.occupation,
+            issue: occCheck.issue,
+          });
+        }
+      }
     }
 
     const subDateRes = /[a-zA-Z0-9]/.test(parsedRow.submission_date)
       ? { error: null, date: null }
       : parseAndValidateMyanmarDate(parsedRow.submission_date, 'ဖြည့်သွင်းရက်စွဲ', {
-          required: false,
-          disallowFuture: true,
-          minYear: 2020,
-        });
+        required: false,
+        disallowFuture: true,
+        minYear: 2020,
+      });
     if (subDateRes.error) {
       spellingIssues.push({ field: 'ဖြည့်သွင်းရက်စွဲ', value: parsedRow.submission_date, issue: subDateRes.error });
       hasCriticalError = true;
@@ -1583,7 +1748,12 @@ export const processData = (rawData, meta = {}) => {
         }
         const nameGenderWarn = checkGenderNamePrefixWarning(parsedRow.name, parsedRow.gender);
         if (nameGenderWarn) {
-          addWarning(rowNum, parsedRow, 'အမည် နှင့် ကျား/မ', `${parsedRow.name} (${parsedRow.gender})`, nameGenderWarn);
+          spellingIssues.push({
+            field: 'အမည် နှင့် ကျား/မ',
+            value: `${parsedRow.name} (${parsedRow.gender})`,
+            issue: nameGenderWarn,
+          });
+          hasCriticalError = true;
         }
       }
     }
@@ -1634,6 +1804,7 @@ export const processData = (rawData, meta = {}) => {
   const tlidMap = new Map();
   const prevIdMap = new Map();
   const personMap = new Map();
+  const personMotherFallbackMap = new Map();
 
   const districtRowsMap = new Map();
   const townshipRowsMap = new Map();
@@ -1644,6 +1815,7 @@ export const processData = (rawData, meta = {}) => {
   const hnPrefixes = new Map();
   const religionCountMap = new Map();
   const nationalityCountMap = new Map();
+  const occupationCountMap = new Map();
 
   const trackSegment = (map, value, item, hnKey) => {
     if (!value) return;
@@ -1694,14 +1866,11 @@ export const processData = (rawData, meta = {}) => {
       }
     }
 
-    // Rule 2A: Duplicate Ta'ang Land ID No.
-    const rawTlid = cleanText(data.taang_land_id_no);
-    if (rawTlid !== '') {
-      const normTlid = normalizeTaangLandId(rawTlid);
-      if (normTlid) {
-        if (!tlidMap.has(normTlid)) tlidMap.set(normTlid, []);
-        tlidMap.get(normTlid).push(item);
-      }
+    // Rule 2A: Duplicate Ta'ang Land ID No. (canonical digit matching)
+    const canonicalTlid = getCanonicalTaangLandIdKey(data.taang_land_id_no);
+    if (canonicalTlid) {
+      if (!tlidMap.has(canonicalTlid)) tlidMap.set(canonicalTlid, []);
+      tlidMap.get(canonicalTlid).push(item);
     }
 
     // Rule 2B: Duplicate Previous ID No.
@@ -1720,15 +1889,23 @@ export const processData = (rawData, meta = {}) => {
       }
     }
 
-    // Rule 2C: Duplicate Person (Name + DOB + Father's Name)
+    // Rule 2C: Duplicate Person (Name + DOB + Father's Name, with Mother's Name fallback)
     const pName = cleanText(data.name);
     const pDobRaw = cleanText(data.date_of_birth);
     const pFather = cleanText(data.fathers_name);
-    if (pName && pDobRaw && pFather) {
+    const pMother = cleanText(data.mothers_name);
+    if (pName && pDobRaw) {
       const pDobNorm = normalizeDateOfBirth(pDobRaw);
-      const personKey = `${pName}||${pDobNorm}||${pFather}`;
-      if (!personMap.has(personKey)) personMap.set(personKey, []);
-      personMap.get(personKey).push(item);
+      if (pFather && pFather !== '-') {
+        const personKey = `${pName}||${pDobNorm}||${pFather}`;
+        if (!personMap.has(personKey)) personMap.set(personKey, []);
+        personMap.get(personKey).push(item);
+      }
+      if (pMother && pMother !== '-') {
+        const motherKey = `${pName}||${pDobNorm}||${pMother}`;
+        if (!personMotherFallbackMap.has(motherKey)) personMotherFallbackMap.set(motherKey, []);
+        personMotherFallbackMap.get(motherKey).push(item);
+      }
     }
 
     // Rule 3: Location & summary counters
@@ -1757,6 +1934,10 @@ export const processData = (rawData, meta = {}) => {
     if (relVal) religionCountMap.set(relVal, (religionCountMap.get(relVal) || 0) + 1);
     const natVal = cleanText(data.nationality);
     if (natVal) nationalityCountMap.set(natVal, (nationalityCountMap.get(natVal) || 0) + 1);
+    const occSummaryVal = cleanText(data.occupation);
+    if (occSummaryVal && occSummaryVal !== '-' && occSummaryVal !== '—') {
+      occupationCountMap.set(occSummaryVal, (occupationCountMap.get(occSummaryVal) || 0) + 1);
+    }
   }
 
   // Rule 3C: Detect Excel Auto-Fill Drag Series on Submission Date (e.g. ၃၀.၉.၂၀၂၅ -> ၃၀.၉.2026 -> ၃၀.၉.2027 or +1 day/year series)
@@ -1839,11 +2020,12 @@ export const processData = (rawData, meta = {}) => {
     return validateTaangLandId(val) === null;
   };
 
-  let householdsWithSmartCard = 0;
-  let householdsWithoutSmartCard = 0;
   let smartCardPeopleCount = 0;
+  for (const item of allRowsList) {
+    if (hasValidSmartCard(item.data)) smartCardPeopleCount++;
+  }
 
-  // Rule 1B: Exactly 1 ဦးစီး per household + Household Smart Card requirement
+  // Rule 1B: Exactly 1 ဦးစီး per household + Household-level Age & Family Logic Warnings
   for (const [hnKey, members] of householdGroups.entries()) {
     const heads = members.filter((m) => m.rawRel === 'ဦးစီး');
     if (heads.length > 1) {
@@ -1868,15 +2050,76 @@ export const processData = (rawData, meta = {}) => {
       );
     }
 
-    const validSmartCardMembers = members.filter((m) => hasValidSmartCard(m.data));
-    smartCardPeopleCount += validSmartCardMembers.length;
-    if (validSmartCardMembers.length > 0) {
-      householdsWithSmartCard++;
-    } else {
-      householdsWithoutSmartCard++;
-      const target = heads[0] || members[0];
-      const msg = `အိမ်ထောင်စု "${hnKey}" (အဖွဲ့ဝင် ${arabicToMyanmarDigits(members.length)} ဦး) တွင် တအာင်းပြည်မြေအမှတ် (Smart Card) ရှိသူ တစ်ဦးမျှ မပါဝင်ပါ — အိမ်ထောင်စုတစ်စုလျှင် Smart Card လုပ်ထားသူ အနည်းဆုံး (၁) ဦး မဖြစ်မနေ ပါဝင်ရပါမည် (Household "${hnKey}" has 0 valid Smart Card holders; at least 1 member per household must have a valid Ta'ang Land ID No.)`;
-      addRowError(target.rowNumber, target.data, 'တအာင်းပြည်မြေအမှတ် (အထစ)', hnKey, msg);
+    // Household-level Age & Family Logic Warnings (2a & 2b)
+    const spouses = members.filter((m) => m.rawRel === 'ဇနီး' || m.rawRel === 'ခင်ပွန်း');
+    const children = members.filter((m) => m.rawRel === 'သား' || m.rawRel === 'သမီး');
+    const parents = members.filter((m) => m.rawRel === 'ဖခင်' || m.rawRel === 'မိခင်');
+    const grandparents = members.filter((m) => m.rawRel === 'အဘိုး' || m.rawRel === 'အဘွား');
+
+    // 2a: Child vs. Head / Spouse Age Gap
+    const parentAnchors = [...heads, ...spouses].filter((p) => p.ageYears !== null);
+    for (const child of children) {
+      if (child.ageYears === null) continue;
+      for (const anchor of parentAnchors) {
+        const diff = anchor.ageYears - child.ageYears;
+        if (child.ageYears >= anchor.ageYears || diff < 12) {
+          const childAgeMm = arabicToMyanmarDigits(child.ageYears);
+          const anchorAgeMm = arabicToMyanmarDigits(anchor.ageYears);
+          const msg =
+            child.ageYears >= anchor.ageYears
+              ? `${child.rawRel} အသက် (${childAgeMm} နှစ်) သည် ${anchor.rawRel} (Row ${anchor.rowNumber}) အသက် (${anchorAgeMm} နှစ်) ထက် ကြီးနေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Child age ${child.ageYears} >= ${anchor.rawRel} age ${anchor.ageYears} at Row ${anchor.rowNumber})`
+              : `${child.rawRel} အသက် (${childAgeMm} နှစ်) သည် ${anchor.rawRel} (Row ${anchor.rowNumber}) အသက် (${anchorAgeMm} နှစ်) နှင့် အသက်ကွာခြားချက် ၁၂ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Age gap between child age ${child.ageYears} and ${anchor.rawRel} age ${anchor.ageYears} at Row ${anchor.rowNumber} is under 12 years)`;
+          addRowError(
+            child.rowNumber,
+            child.data,
+            'အသက် နှင့် တော်စပ်ပုံ',
+            `${child.rawRel} (${childAgeMm} နှစ်)`,
+            msg
+          );
+        }
+      }
+    }
+
+    // 2b: Parent / Grandparent vs. Head Age Logic
+    for (const head of heads) {
+      if (head.ageYears === null) continue;
+      const headAgeMm = arabicToMyanmarDigits(head.ageYears);
+      for (const parent of parents) {
+        if (parent.ageYears === null) continue;
+        const diff = parent.ageYears - head.ageYears;
+        if (parent.ageYears <= head.ageYears || diff < 12) {
+          const parentAgeMm = arabicToMyanmarDigits(parent.ageYears);
+          const msg =
+            parent.ageYears <= head.ageYears
+              ? `${parent.rawRel} အသက် (${parentAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ငယ်နေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Parent age ${parent.ageYears} <= Head age ${head.ageYears} at Row ${head.rowNumber})`
+              : `${parent.rawRel} အသက် (${parentAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ၁၂ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) သာ ကြီးနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Parent age ${parent.ageYears} is less than 12 years older than Head age ${head.ageYears} at Row ${head.rowNumber})`;
+          addRowError(
+            parent.rowNumber,
+            parent.data,
+            'အသက် နှင့် တော်စပ်ပုံ',
+            `${parent.rawRel} (${parentAgeMm} နှစ်)`,
+            msg
+          );
+        }
+      }
+      for (const gp of grandparents) {
+        if (gp.ageYears === null) continue;
+        const diff = gp.ageYears - head.ageYears;
+        if (gp.ageYears <= head.ageYears || diff < 24) {
+          const gpAgeMm = arabicToMyanmarDigits(gp.ageYears);
+          const msg =
+            gp.ageYears <= head.ageYears
+              ? `${gp.rawRel} အသက် (${gpAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ငယ်နေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandparent age ${gp.ageYears} <= Head age ${head.ageYears} at Row ${head.rowNumber})`
+              : `${gp.rawRel} အသက် (${gpAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ၂၄ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) သာ ကြီးနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandparent age ${gp.ageYears} is less than 24 years older than Head age ${head.ageYears} at Row ${head.rowNumber})`;
+          addRowError(
+            gp.rowNumber,
+            gp.data,
+            'အသက် နှင့် တော်စပ်ပုံ',
+            `${gp.rawRel} (${gpAgeMm} နှစ်)`,
+            msg
+          );
+        }
+      }
     }
   }
 
@@ -1915,7 +2158,7 @@ export const processData = (rawData, meta = {}) => {
         }
       }
       if (missingInPrefix.length > 0) {
-        addWarning(
+        addRowError(
           0,
           { name: '', household_no: `${prefix}-...` },
           'အိမ်ထောင်စုနံပါတ် အစဉ်',
@@ -1926,21 +2169,44 @@ export const processData = (rawData, meta = {}) => {
     }
   }
 
-  // Rule 2A: Flag duplicate Ta'ang Land ID No.
-  for (const [normId, dupRows] of tlidMap.entries()) {
+  // Rule 2A: Dedicated Duplicate Ta'ang Land ID No. Finder (Hard Error)
+  const duplicateTaangLandIds = [];
+  for (const [canonicalId, dupRows] of tlidMap.entries()) {
     if (dupRows.length <= 1) continue;
+    duplicateTaangLandIds.push({
+      id: canonicalId,
+      count: dupRows.length,
+      occurrences: dupRows.map((item) => ({
+        rowNumber: item.rowNumber,
+        householdNo: item.data.household_no || '(ဗလာ)',
+        name: item.data.name || '(မဖြည့်ထား)',
+        dob: item.data.date_of_birth || '',
+        rawValue: item.data.taang_land_id_no || '',
+      })),
+    });
     const allRowNums = dupRows.map((r) => r.rowNumber);
     for (const item of dupRows) {
-      const others = allRowNums.filter((n) => n !== item.rowNumber).join(', ');
+      const otherItems = dupRows.filter((r) => r.rowNumber !== item.rowNumber);
+      const others = otherItems.map((r) => r.rowNumber).join(', ');
+      const otherNames = otherItems
+        .map((r) => {
+          const n = r.data.name || '(မဖြည့်ထား)';
+          const hn = r.data.household_no ? ` / ${r.data.household_no}` : '';
+          return `${n}${hn}`;
+        })
+        .join('၊ ');
       addRowError(
         item.rowNumber,
         item.data,
-        'တအာင်းပြည်မြေအမှတ်',
+        "တအာင်းပြည်မြေအမှတ် ထပ်နေမှု (Duplicate Ta'ang Land ID)",
         item.data.taang_land_id_no,
-        `Ta'ang Land ID "${normId}" သည် Row ${others} နှင့် ထပ်နေပါသည် (Duplicate Ta'ang Land ID across rows: ${allRowNums.join(', ')})`
+        `Ta'ang Land ID "${canonicalId}" သည် Row ${others} (${otherNames}) နှင့် ထပ်နေပါသည် — တစ်ဦးလျှင် ID နံပါတ်တစ်ခုသာ ရှိရပါမည် (Duplicate Ta'ang Land ID found on rows: ${allRowNums.join(', ')})`
       );
     }
   }
+  duplicateTaangLandIds.sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  const duplicateTaangLandIdCount = duplicateTaangLandIds.length;
+  const duplicateTaangLandIdRowsCount = duplicateTaangLandIds.reduce((sum, g) => sum + g.count, 0);
 
   // Rule 2B: Flag duplicate Previous ID No.
   for (const [normId, dupRows] of prevIdMap.entries()) {
@@ -1958,10 +2224,22 @@ export const processData = (rawData, meta = {}) => {
     }
   }
 
-  // Rule 2C: Flag duplicate Person (Name + DOB + Father's Name)
+  // Rule 2C: Flag duplicate Person (Name + DOB + Father's Name, with Mother's Name fallback)
+  const flaggedPersonPairs = new Set();
+  const makePairKey = (r1, r2) => `${Math.min(r1, r2)}-${Math.max(r1, r2)}`;
+  const isBlankFather = (rowItem) => {
+    const f = cleanText(rowItem?.data?.fathers_name);
+    return !f || f === '-';
+  };
+
   for (const [, dupRows] of personMap.entries()) {
     if (dupRows.length <= 1) continue;
     const allRowNums = dupRows.map((r) => r.rowNumber);
+    for (let i = 0; i < dupRows.length; i++) {
+      for (let j = i + 1; j < dupRows.length; j++) {
+        flaggedPersonPairs.add(makePairKey(dupRows[i].rowNumber, dupRows[j].rowNumber));
+      }
+    }
     for (const item of dupRows) {
       const others = allRowNums.filter((n) => n !== item.rowNumber).join(', ');
       addRowError(
@@ -1971,6 +2249,42 @@ export const processData = (rawData, meta = {}) => {
         `${item.data.name} (${item.data.date_of_birth})`,
         `အမည် "${item.data.name}"၊ မွေးသက္ကရာဇ် "${item.data.date_of_birth}" နှင့် အဖေရဲ့အမည် "${item.data.fathers_name}" တူညီသူ Row ${others} တွင် ထပ်မံတွေ့ရှိပါသည် (Duplicate person across rows: ${allRowNums.join(', ')})`
       );
+    }
+  }
+
+  for (const [, dupRows] of personMotherFallbackMap.entries()) {
+    if (dupRows.length <= 1) continue;
+    if (!dupRows.some((r) => isBlankFather(r))) continue;
+    for (const item of dupRows) {
+      const unflaggedOthers = dupRows.filter(
+        (other) =>
+          other.rowNumber !== item.rowNumber &&
+          !flaggedPersonPairs.has(makePairKey(item.rowNumber, other.rowNumber)) &&
+          (isBlankFather(item) || isBlankFather(other))
+      );
+      if (unflaggedOthers.length === 0) continue;
+      const otherNums = unflaggedOthers.map((r) => r.rowNumber);
+      const involvedNums = [item.rowNumber, ...otherNums].sort((a, b) => a - b);
+      addRowError(
+        item.rowNumber,
+        item.data,
+        'လူပုဂ္ဂိုလ် ထပ်နေမှု',
+        `${item.data.name} (${item.data.date_of_birth})`,
+        `အမည် "${item.data.name}"၊ မွေးသက္ကရာဇ် "${item.data.date_of_birth}" နှင့် အမေရဲ့အမည် "${item.data.mothers_name}" တူညီသူ Row ${otherNums.join(', ')} တွင် ထပ်မံတွေ့ရှိပါသည် — အဖေရဲ့အမည် ဗလာဖြစ်နေသဖြင့် အမေရဲ့အမည်ဖြင့် စစ်ဆေးတွေ့ရှိခြင်းဖြစ်ပါသည် (Duplicate person via Mother's Name fallback across rows: ${involvedNums.join(', ')})`
+      );
+    }
+  }
+
+  // Rule 3D: Layer 3 Intra-File Occupation Fuzzy Typo Check + Layer 1/2 Row Errors (Hard Errors)
+  const intraFileOccWarnings = detectIntraFileOccupationTypos(allRowsList);
+  const intraFileOccFlaggedRows = new Set();
+  for (const w of intraFileOccWarnings) {
+    intraFileOccFlaggedRows.add(w.rowNumber);
+    addRowError(w.rowNumber, w.data, w.field, w.value, w.issue);
+  }
+  for (const [rNum, w] of pendingRowOccErrors.entries()) {
+    if (!intraFileOccFlaggedRows.has(rNum)) {
+      addRowError(w.rowNumber, w.data, w.field, w.value, w.issue);
     }
   }
 
@@ -2058,7 +2372,7 @@ export const processData = (rawData, meta = {}) => {
         }
       } else {
         const anchor = minorEntry.rows[0];
-        addWarning(
+        addRowError(
           anchor.rowNumber,
           anchor.data,
           fieldLabel,
@@ -2119,6 +2433,9 @@ export const processData = (rawData, meta = {}) => {
 
   const errors = [];
   const validRows = [];
+  if (errorByRow.has(0)) {
+    errors.push(errorByRow.get(0));
+  }
   for (const item of allRowsList) {
     if (errorByRow.has(item.rowNumber)) {
       errors.push(errorByRow.get(item.rowNumber));
@@ -2135,21 +2452,28 @@ export const processData = (rawData, meta = {}) => {
   );
   const hasMergedCells = mergedCellRanges.length > 0;
 
-  const householdSmartCardCoveragePct =
-    householdGroups.size > 0
-      ? Math.round((householdsWithSmartCard / householdGroups.size) * 100)
-      : 0;
+  const occupationWarningCount = errors.reduce(
+    (acc, err) =>
+      acc +
+      (err.spellingIssues || []).filter((s) => s.field === 'အလုပ်အကိုင် စာလုံးပေါင်း').length,
+    0
+  );
 
   const fileSummary = {
     uniqueHouseholds: householdGroups.size,
     headCount,
-    householdsWithSmartCard,
-    householdsWithoutSmartCard,
     smartCardPeopleCount,
-    householdSmartCardCoveragePct,
+    duplicateTaangLandIds,
+    duplicateTaangLandIdCount,
+    duplicateTaangLandIdRowsCount,
     totalPeople: processedCount,
     maleCount,
     femaleCount,
+    blankFathersNameCount,
+    blankMothersNameCount,
+    missingBothParentsCount,
+    blankOccupationCount,
+    occupationWarningCount,
     uniqueDistricts: mapToSortedCounts(new Map(Array.from(districtRowsMap.entries()).map(([k, v]) => [k, v.length]))),
     uniqueTownships: mapToSortedCounts(new Map(Array.from(townshipRowsMap.entries()).map(([k, v]) => [k, v.length]))),
     uniqueLocations: mapToSortedCounts(locationCountMap),
@@ -2158,6 +2482,7 @@ export const processData = (rawData, meta = {}) => {
     uniqueVillages: segmentMapToSummary(villageSegments),
     uniqueReligions: mapToSortedCounts(religionCountMap),
     uniqueNationalities: mapToSortedCounts(nationalityCountMap),
+    uniqueOccupations: mapToSortedCounts(occupationCountMap),
     missingSequenceNumbers,
     mergedCellRanges,
   };
@@ -2167,6 +2492,7 @@ export const processData = (rawData, meta = {}) => {
     errors,
     warnings,
     validRows,
+    duplicateTaangLandIds,
     isValid:
       errors.length === 0 &&
       !hasMultipleSheets &&
@@ -2469,9 +2795,10 @@ export const exportErrorReport = (checkResults, fileName) => {
       ? [
         ['အထစ အရေအတွက် (Unique Households):', checkResults.fileSummary.uniqueHouseholds],
         ['ဦးစီး အရေအတွက် (Head Count):', checkResults.fileSummary.headCount],
-        ['Smart Card ပါရှိသည့် အထစ:', `${checkResults.fileSummary.householdsWithSmartCard ?? 0} (${checkResults.fileSummary.householdSmartCardCoveragePct ?? 0}%)`],
-        ['Smart Card မပါသေးသည့် အထစ:', checkResults.fileSummary.householdsWithoutSmartCard ?? 0],
+        ["Ta'ang Land ID ထပ်နေမှု (Duplicate IDs):", `${checkResults.fileSummary.duplicateTaangLandIdCount ?? 0} ခု (${checkResults.fileSummary.duplicateTaangLandIdRowsCount ?? 0} ကြောင်း)`],
         ['ကျား / မ (Male / Female):', `${checkResults.fileSummary.maleCount} / ${checkResults.fileSummary.femaleCount}`],
+        ['အဖေ/အမေ နှစ်ဦးလုံးဗလာ (Missing Both Parents):', checkResults.fileSummary.missingBothParentsCount ?? 0],
+        ['အလုပ်အကိုင်ဗလာ (Blank Occupation):', checkResults.fileSummary.blankOccupationCount ?? 0],
         ...(checkResults.fileSummary.missingSequenceNumbers?.length > 0
           ? [['ကျော်သွားသော အထစ နံပါတ်များ:', checkResults.fileSummary.missingSequenceNumbers.join(', ')]]
           : []),
@@ -2505,8 +2832,12 @@ export const exportErrorReport = (checkResults, fileName) => {
       ['အမှားများ (မဖြစ်မနေပြင်ရမည်)'],
       ['လိုင်းနံပါတ်', 'အမည်', 'မဖြည့်ထားသောအချက်များ', 'မြန်မာစာပြဿနာများ'],
       ...checkResults.errors.map(err => [
-        err.rowNumber,
-        err.data.name || '(မဖြည့်ထား)',
+        err.rowNumber === 0 || err.rowNumber === '0' || err.rowNumber === 'File' || !err.rowNumber
+          ? 'File'
+          : err.rowNumber,
+        err.rowNumber === 0 || err.rowNumber === '0' || err.rowNumber === 'File' || !err.rowNumber
+          ? 'ဖိုင်တစ်ခုလုံး (File-level)'
+          : err.data?.name || '(မဖြည့်ထား)',
         err.missingFields?.join(', ') || '',
         err.spellingIssues?.map(s => `${s.field}: "${s.value}" (${s.issue})`).join('; ') || ''
       ])
@@ -2533,6 +2864,40 @@ export const exportErrorReport = (checkResults, fileName) => {
     const wsWarnings = XLSX.utils.aoa_to_sheet(warningData);
     wsWarnings['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 50 }];
     XLSX.utils.book_append_sheet(wb, wsWarnings, 'သတိပေးချက်များ');
+  }
+
+  const dupTlids =
+    checkResults.duplicateTaangLandIds ||
+    checkResults.fileSummary?.duplicateTaangLandIds ||
+    [];
+  if (dupTlids.length > 0) {
+    const dupRowsData = [
+      ["Ta'ang Land ID No.", 'ထပ်နေသည့်အကြိမ် (Count)', 'Excel လိုင်းနံပါတ်', 'အိမ်ထောင်စုနံပါတ်', 'အမည်', 'မွေးသက္ကရာဇ်', 'မူရင်းတန်ဖိုး (Raw Value)'],
+    ];
+    for (const group of dupTlids) {
+      for (const occ of group.occurrences) {
+        dupRowsData.push([
+          group.id,
+          group.count,
+          occ.rowNumber,
+          occ.householdNo,
+          occ.name,
+          occ.dob,
+          occ.rawValue,
+        ]);
+      }
+    }
+    const wsDupTlid = XLSX.utils.aoa_to_sheet(dupRowsData);
+    wsDupTlid['!cols'] = [
+      { wch: 28 },
+      { wch: 16 },
+      { wch: 16 },
+      { wch: 24 },
+      { wch: 26 },
+      { wch: 16 },
+      { wch: 28 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsDupTlid, 'Duplicate Taang Land ID');
   }
 
   const baseName = (fileName || 'household_data').replace(/\.[^/.]+$/, '');

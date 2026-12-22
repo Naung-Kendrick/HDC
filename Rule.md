@@ -137,9 +137,10 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - Warns when names starting with `ဒေါ်`, `လွေး`, `နန်း`, or `မ` (excluding `မောင်`, `မိုင်း`, `မင်း`, `မြတ်`, `မြင့်`, `မိုး`, `မြ`, `မာန်`, `မာဃ`) have `gender` of `'က'` or `'ကျား'`.
 
 ### 4.3 `Ta'ang Land ID No.` (`taang_land_id_no`)
-- **Per-Person Optional / Per-Household Minimum 1 Mandatory**: Leave blank for individual members who do not yet have a card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`). However, **every household must have at least 1 member with a valid full `Ta'ang Land ID No.`** — always enforced as a hard error blocking Verified export (cannot be disabled).
-- **Exact Prefix**: Must begin with `"No - "` (`N`, `o`, space, `-`, space).
+- **Optional (Per Person & Per Household)**: Leave blank for members or households that do not yet have a Ta'ang Land ID card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`).
+- **Exact Prefix** (when provided): Must begin with `"No - "` (`N`, `o`, space, `-`, space).
 - **Digits**: Remainder must be **English digits only** (`/^[0-9]+$/`), with length **15 to 19 digits** (`numericPart.length >= 15 && numericPart.length <= 19`).
+- **Strict Duplicate Prevention (Hard Error)**: Any duplicate `Ta'ang Land ID No.` across the file — even with differing spacing, hyphens, prefix formatting, or Myanmar/English digits (e.g. `No - 0100311101959001616`, `No-0100311101959001616`, `No - 01003 11101959 001616`, `0100311101959001616`) — is canonicalized via `getCanonicalTaangLandIdKey()`, rejected as a **Hard Error** on every conflicting row, surfaced in the grouped **Duplicate Ta'ang Land ID Finder** UI panel, and exported to a dedicated `Duplicate Taang Land ID` sheet in the Error Report.
 - **Example**: `No - 01001412000123456`
 
 ### 4.4 `Previous ID No.` (`previous_id_no`)
@@ -169,10 +170,22 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
      - `[township]/[series letter]-[5–6 digits]`: `RGN/A-123456`, `MDY/N-045678`
      - Optional duplicate suffix: `MDY-123456(D)`, `BG-123456/D`
 
-### 4.5 `Occupation` (`occupation`)
-- **Optional**.
-- Allows **Myanmar Unicode**, **English**, or **mixed Myanmar/English** job titles (e.g. `တောင်သူ`, `လက်ဖက်`, `NGO`, `NGO Staff`, `Tea Farmer`).
-- Still enforces **no Zawgyi** and **valid Myanmar diacritic ordering** on any Myanmar characters present.
+### 4.5 `Occupation` (`occupation`) — Offline 3-Layer Spell-Check System
+- **Optional** (blank or `'-'` emits a non-blocking Warning under `အလုပ်အကိုင် (ဗလာ)` and is counted in `fileSummary.blankOccupationCount`).
+- Allows **Myanmar Unicode**, **English**, or **mixed Myanmar/English** job titles (e.g. `တောင်သူ`, `လက်ဖက်`, `ရေဆေးခုံ`, `ကချင်စာသင်ဆရာ`, `NGO`, `NGO Staff`, `Self-Employed`).
+- Still enforces **no Zawgyi** and **valid Myanmar diacritic ordering** on any Myanmar characters present (Hard Error).
+- **Hard Error Guards** (block Verified `.xlsx` export):
+  - **Cross-Column Junk Paste (`အလုပ်အကိုင်`)**: Rejects values belonging to Gender/Relationship/Religion columns (`က`, `မ`, `ကျား`, `ဦးစီး`, `ဇနီး`, `ခင်ပွန်း`, `သား`, `သမီး`, `ဗုဒ္ဓ`, `ဗုဒ္ဓဘာသာ`, `ခရစ်ယာန်`, `အစ္စလာမ်`, `ဟိန္ဒူ`, `နတ်`) as well as pure numbers or punctuation (`123`, `...`).
+  - **Gender vs. Occupation Consistency (`ကျား/မ နှင့် အလုပ်အကိုင်`)**: `ကျောင်းသား` with `gender === 'မ'` or `ကျောင်းသူ` with `gender === 'က'` / `'ကျား'` is rejected as a **Hard Error**.
+- **Layer 1 — Offline Myanmar Dictionary + Compound Segmentation + English Allowlist (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
+  - Exact matches in `CANONICAL_OCCUPATIONS` (248+ standard Myanmar & local Ta'ang region jobs) or `ALLOWED_ENGLISH_OCCUPATIONS` (150+ case-insensitive job words & acronyms) pass immediately.
+  - Compound local Myanmar jobs (e.g., `ကချင်စာသင်ဆရာ`, `ဆိုင်ကယ်စက်ပြင်`, `သတ္တုတွင်းလုပ်သား`, `လျှပ်စစ်ပြုပြင်ရေး`) are verified via **Forward Longest-Match Segmentation** against `CANONICAL_OCCUPATIONS ∪ MYANMAR_WORD_COMPONENTS` (463+ morphemes), while dotted Myanmar abbreviations (e.g. `သ.တ.လ`) are exempted.
+  - Unrecognized residual segments emit a gentle non-blocking Warning with closest Myanmar/English suggestions so rare legitimate local jobs are never blocked.
+- **Layer 2 — Real-Word & Format Typo Alias Map (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
+  - Catches real-world TPS field typos with canonical suggestions (e.g. `N.G.O` / `N..G.O` / `ngo` → `NGO`, `I.N.G.O` → `INGO`, `ကုပ္မဏီဝန်ထမ်း` → `ကုမ္ပဏီဝန်ထမ်း`, `စဉ်ပင်ဝန်ထမ်း` → `စည်ပင်ဝန်ထမ်း`, `သံဗန်း` → `သံပန်း`, `ပန်းထိမ်` → `ပန်းတိမ်`, `မှိခို` → `မှီခို`, `တောင်သု` → `တောင်သူ`, `လက်ဖတ်` → `လက်ဖက်`, `ပန်းရန်` → `ပန်းရံ`, `ယဉ်မောင်း` → `ယာဉ်မောင်း`, `သာသနာဝန်ထမ်း` → `သာသနာ့ဝန်ထမ်း`).
+- **Layer 3 — Intra-File Fuzzy Typo Detection (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
+  - Compares minority occupation spellings against higher-frequency spellings within the same file via tone-insensitive skeleton (`toMyanmarOccupationSkeleton`) and Levenshtein distance (`<= 1`, or `<= 2` when length `>= 5`), with strict false-positive guards (`ကျောင်းသား`/`ကျောင်းသူ`, `တောင်သူ`/`တောင်ယာ`, `လယ်ယာ`/`တောင်ယာ`, `ဆရာ`/`ဆရာမ`, `ဈေးရောင်း`/`ဈေးသည်`, `စက်ပြင်`/`စက်ချုပ်`/`စက်မောင်း`, `ကုန်သည်`/`ကုန်တင်/ချ`, canonical pairs, gendered suffixes, and short ASCII acronyms).
+  - Deduplicated with Layers 1 & 2 so each row receives at most one occupation spelling warning; counted in `fileSummary.occupationWarningCount` alongside `fileSummary.uniqueOccupations`.
 
 ### 4.6 `Ward / Village / Group` (`ward_village_group`)
 - **Required**, Myanmar Unicode only.
@@ -296,30 +309,39 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
    - **Non-Contiguous Duplicate `Household No.`**: If a `household_no` reappears after a different `household_no` block, it fails as a hard error referencing the first row where it appeared.
    - **Sequence Gap Warning**: Missing numbers inside a `prefix-number` sequence (e.g., `၁၀၆` → `၁၀၈`, missing `၁၀၇`) emit a warning listing the skipped household number(s).
 2. **Duplicate Detection Within the File (Hard Errors)**
-   - **Duplicate `Ta'ang Land ID No.`** (ignoring blanks): flags all conflicting rows.
+   - **Dedicated Duplicate `Ta'ang Land ID No.` Finder**: Ignores blanks and placeholders (`-`, `—`, `N/A`, `NA`, `မရှိ`), normalizes formatting/spaces/hyphens/Myanmar digits via `getCanonicalTaangLandIdKey()`, flags all conflicting rows with member names and household numbers, groups them in `duplicateTaangLandIds` (UI Finder panel), and exports a dedicated `Duplicate Taang Land ID` sheet in the Error Report.
    - **Duplicate `Previous ID No.`** (ignoring blank / `-` / `N/A` / `NA` / `မရှိ`, case-insensitive): flags all conflicting rows.
-   - **Duplicate Person (`Name` + `Date of birth` + `Father's Name`)**: when all 3 normalized fields are non-empty and match across 2+ rows, flags all conflicting rows.
-3. **File-Level Location & Prefix Consistency**
+   - **Duplicate Person (`Name` + `Date of birth` + `Father's Name`, with `Mother's Name` Fallback)**:
+     - Primary key: `Name + normalized DOB + Father's Name` when all 3 are non-empty — flags all conflicting rows.
+     - Fallback key: `Name + normalized DOB + Mother's Name` when 2+ rows match AND at least one row has a blank `Father's Name` — flags conflicting pairs not already caught by the primary check without duplicate messages.
+3. **Age & Family Logic Checks (Warnings — non-blocking, computed from exact calendar age vs. today)**
+   - **Child vs. Head / Spouse Age Gap (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags biological children (`သား`, `သမီး`) who are older than / same age as `ဦးစီး` or `ဇနီး`/`ခင်ပွန်း`, or whose age gap is `< 12` years.
+   - **Parent / Grandparent vs. Head Age Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` who are `<= headAge` or `< 12` years older than `ဦးစီး`, and `အဘိုး`/`အဘွား` who are `<= headAge` or `< 24` years older than `ဦးစီး`.
+   - **Underage Head or Spouse (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဦးစီး`, `ဇနီး`, or `ခင်ပွန်း` aged `< 15`.
+   - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` or `> 30`.
+   - **Young Child with Adult Occupation (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags age `< 6` with any non-dependent occupation (outside `မှီခို`, `မရှိ`, `ကလေး`, `မူကြို`, `ကျောင်းသား`, `ကျောင်းသူ`), and age `< 10` with adult labor/employment (`တောင်သူ`, `တောင်ယာ`, `လယ်ယာ`, `လက်ဖက်`, `ဝန်ထမ်း`, `ယာဉ်မောင်း`, `ကုန်သည်`, `ရောင်းဝယ်`, `ပင်စင်စား`).
+4. **Parent Name Requirement & Blank Optional Occupation Warning**
+   - **At Least One Parent Name Required (Hard Error)**: Every row must contain at least `Father's Name` **or** `Mother's Name`. Having only one of the two passes cleanly with **zero errors and zero warnings**; leaving **both** blank (or `'-'`) triggers a **Hard Error** (`အဖေ / အမေအမည်`) and increments `fileSummary.missingBothParentsCount`.
+   - **Blank `Occupation` (Warning)**: Keeps `Occupation` optional, emitting a non-blocking Warning (`အလုပ်အကိုင် (ဗလာ)`) whenever blank or `'-'` and counting totals in `fileSummary.blankOccupationCount` and `exportErrorReport()`.
+5. **File-Level Location & Prefix Consistency**
    - **Single District & Single Township per File (Hard Error)**: More than 1 unique `district` or `township` triggers a hard error listing conflicting values, counts, and row numbers.
    - **Segment-Level Myanmar Fuzzy Typo Detector**:
      - Splits `ward_village_group` by `,` into `wardSegments`, `groupSegments`, and `villageSegments` (plus `hnPrefixes`), tracking row lists and unique household sets.
      - Normalizes text via `stripLocationSuffix` and `toMyanmarSkeleton` (strips tone marks `း`, `့`, `ံ`, normalizes `ါ→ာ`, `ီ→ိ`, `ူ→ု`, removes spaces/parentheses/hyphens).
      - False-positive guard (`isDistinctLegitimatePair`): skips pairs differing by numbers (e.g. `မိုင်းဘော်(၁)` vs `မိုင်းဘော်(၂)`) or standard locality modifiers (`အထက်`/`အောက်`, `အရှေ့`/`အနောက်`, `တောင်`/`မြောက်`, `ဟောင်း`/`သစ်`, `ကြီး`/`လေး`, `မ`/`ခွဲ`).
      - Close typos on wards/groups, villages, or `Household No.` prefixes flag a **hard error** on **every affected row** showing household and row counts for both the typo and dominant spelling. Completely distinct second wards/groups emit a **warning**; distinct multi-village group files produce no false-positive warnings.
-4. **File Integrity Summary (`fileSummary`)**
-   - Returns `uniqueHouseholds`, `headCount`, `householdsWithSmartCard`, `householdsWithoutSmartCard`, `smartCardPeopleCount`, `householdSmartCardCoveragePct`, `totalPeople`, `maleCount`, `femaleCount`, `uniqueDistricts`, `uniqueTownships`, `uniqueLocations`, `uniqueGroups`, `uniqueWards`, `uniqueVillages`, `uniqueReligions`, `uniqueNationalities`, `missingSequenceNumbers`, and `mergedCellRanges`.
+6. **File Integrity Summary (`fileSummary`)**
+   - Returns `uniqueHouseholds`, `headCount`, `smartCardPeopleCount`, `duplicateTaangLandIds`, `duplicateTaangLandIdCount`, `duplicateTaangLandIdRowsCount`, `totalPeople`, `maleCount`, `femaleCount`, `blankFathersNameCount`, `blankMothersNameCount`, `missingBothParentsCount`, `blankOccupationCount`, `occupationWarningCount`, `uniqueDistricts`, `uniqueTownships`, `uniqueLocations`, `uniqueGroups`, `uniqueWards`, `uniqueVillages`, `uniqueReligions`, `uniqueNationalities`, `uniqueOccupations`, `missingSequenceNumbers`, and `mergedCellRanges`.
 
 ---
 
 ## 7. Verified Output & File Naming Standard
 
-A file is eligible for **Verified Export** when there are **0 hard blockers**:
+**Strict Zero-Warning Policy**: All validation checks (including age/family logic, sequence gaps, gender-name prefix checks, blank occupations, and all 3 layers of occupation spell-checking) are enforced as **Hard Errors (Red)** — `warnings` is always `[]`. A file is eligible for **Verified Export** only when all checks pass with **0 errors**:
 1. `errors.length === 0`
 2. `sheetNames.length <= 1` (`!hasMultipleSheets`)
 3. `!hasMergedCells` (`mergedCellRanges.length === 0`)
 4. `headerAnalysis.missingStandardHeaders.length === 0`
-
-- If `warnings.length > 0` and there are **0 hard blockers**, the **"Ready with Warnings"** banner requires the user to tick the explicit confirmation checkbox before enabling the **Download Verified** button and revealing the Verified file name.
 
 ### Verified File Naming Convention
 ```text

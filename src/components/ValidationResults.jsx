@@ -71,6 +71,7 @@ const ValidationResults = ({
     hasErrors ? 'errors' : hasWarnings ? 'warnings' : 'valid'
   );
   const [searchTerm, setSearchTerm] = useState('');
+  const [dupTlidSearch, setDupTlidSearch] = useState('');
   const [fieldFilter, setFieldFilter] = useState('ALL');
   const [warningFieldFilter, setWarningFieldFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -86,10 +87,36 @@ const ValidationResults = ({
     );
     setWarningsAccepted(false);
     setSearchTerm('');
+    setDupTlidSearch('');
     setFieldFilter('ALL');
     setWarningFieldFilter('ALL');
     setCurrentPage(1);
   }, [checkResults]);
+
+  const duplicateTaangLandIds = useMemo(
+    () =>
+      checkResults.duplicateTaangLandIds ||
+      checkResults.fileSummary?.duplicateTaangLandIds ||
+      [],
+    [checkResults]
+  );
+
+  const filteredDuplicateTaangLandIds = useMemo(() => {
+    const q = dupTlidSearch.trim().toLowerCase();
+    if (!q) return duplicateTaangLandIds;
+    return duplicateTaangLandIds.filter(
+      (group) =>
+        group.id.toLowerCase().includes(q) ||
+        group.occurrences.some(
+          (occ) =>
+            String(occ.rowNumber).includes(q) ||
+            (occ.name || '').toLowerCase().includes(q) ||
+            (occ.householdNo || '').toLowerCase().includes(q) ||
+            (occ.dob || '').toLowerCase().includes(q) ||
+            (occ.rawValue || '').toLowerCase().includes(q)
+        )
+    );
+  }, [duplicateTaangLandIds, dupTlidSearch]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -136,7 +163,8 @@ const ValidationResults = ({
         if (!matchesMissing && !matchesSpelling) return false;
       }
       if (!q) return true;
-      if (String(err.rowNumber).includes(q)) return true;
+      const rowToken = isFileLevelRow(err.rowNumber) ? 'file' : String(err.rowNumber);
+      if (rowToken.includes(q)) return true;
       if ((err.data.name || '').toLowerCase().includes(q)) return true;
       if ((err.data.household_no || '').toLowerCase().includes(q)) return true;
       if ((err.missingFields || []).some((f) => f.toLowerCase().includes(q))) return true;
@@ -520,6 +548,9 @@ const ValidationResults = ({
         const hasMissingSeq = fs.missingSequenceNumbers && fs.missingSequenceNumbers.length > 0;
         const multiDist = fs.uniqueDistricts && fs.uniqueDistricts.length > 1;
         const multiTwn = fs.uniqueTownships && fs.uniqueTownships.length > 1;
+        const hasBlankOptional = (fs.blankOccupationCount || 0) > 0;
+        const hasMissingBothParents = (fs.missingBothParentsCount || 0) > 0;
+        const hasOccupationWarnings = (fs.occupationWarningCount || 0) > 0;
         return (
           <div className="bg-white border border-[#E5E7EB] p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -595,44 +626,53 @@ const ValidationResults = ({
                 </div>
               </div>
 
-              {/* Household Smart Card Coverage */}
-              <div
-                className={`border p-3 flex items-start gap-2.5 ${
-                  (fs.householdsWithoutSmartCard || 0) > 0
-                    ? 'bg-[#FEF2F2] border-[#FECACA]'
-                    : 'bg-[#FAFAFA] border-[#E5E7EB]'
-                }`}
-              >
-                <CreditCard
-                  size={16}
-                  className={`flex-shrink-0 mt-0.5 ${
-                    (fs.householdsWithoutSmartCard || 0) > 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <p className="text-[12px] text-[#4B5563] my-myanmar">
-                    Smart Card ပါရှိသည့် အထစ
-                  </p>
-                  <p
-                    className={`text-[16px] font-semibold font-mono tabular-nums mt-0.5 ${
-                      (fs.householdsWithoutSmartCard || 0) > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'
+              {/* Duplicate Ta'ang Land ID Status */}
+              {(() => {
+                const dupCount = fs.duplicateTaangLandIdCount ?? duplicateTaangLandIds.length;
+                const dupRowsCount =
+                  fs.duplicateTaangLandIdRowsCount ??
+                  duplicateTaangLandIds.reduce((sum, g) => sum + g.count, 0);
+                const hasDupTlid = dupCount > 0;
+                return (
+                  <div
+                    className={`border p-3 flex items-start gap-2.5 ${
+                      hasDupTlid
+                        ? 'bg-[#FEF2F2] border-[#FECACA]'
+                        : 'bg-[#F0FDF4] border-[#BBF7D0]'
                     }`}
                   >
-                    {fs.householdsWithSmartCard ?? 0} / {fs.uniqueHouseholds} ({fs.householdSmartCardCoveragePct ?? 0}%)
-                  </p>
-                  <p
-                    className={`text-[11px] my-myanmar mt-0.5 ${
-                      (fs.householdsWithoutSmartCard || 0) > 0
-                        ? 'text-[#991B1B] font-medium'
-                        : 'text-[#166534]'
-                    }`}
-                  >
-                    {(fs.householdsWithoutSmartCard || 0) > 0
-                      ? `Smart Card မပါသေးသည့် အထစ ${fs.householdsWithoutSmartCard} စု`
-                      : `Smart Card ကိုင်ဆောင်သူ စုစုပေါင်း ${fs.smartCardPeopleCount ?? 0} ဦး`}
-                  </p>
-                </div>
-              </div>
+                    <CreditCard
+                      size={16}
+                      className={`flex-shrink-0 mt-0.5 ${
+                        hasDupTlid ? 'text-[#DC2626]' : 'text-[#15803D]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[12px] text-[#4B5563] my-myanmar">
+                        Ta&apos;ang Land ID ထပ်နေမှု (Duplicate Check)
+                      </p>
+                      <p
+                        className={`text-[14px] font-semibold my-myanmar tabular-nums mt-0.5 leading-snug ${
+                          hasDupTlid ? 'text-[#B91C1C]' : 'text-[#15803D]'
+                        }`}
+                      >
+                        {hasDupTlid
+                          ? `Ta'ang Land ID ထပ်နေမှု: ${dupCount} ခု (${dupRowsCount} ကြောင်း)`
+                          : "Ta'ang Land ID ထပ်နေမှု မရှိပါ (0)"}
+                      </p>
+                      <p
+                        className={`text-[11px] my-myanmar mt-0.5 ${
+                          hasDupTlid ? 'text-[#991B1B] font-medium' : 'text-[#166534]'
+                        }`}
+                      >
+                        {hasDupTlid
+                          ? 'အောက်ပါ Duplicate Finder ဇယားတွင် စစ်ဆေးပြင်ဆင်ပါ'
+                          : `Ta'ang Land ID ပါရှိသူ ${fs.smartCardPeopleCount ?? 0} ဦး (Optional)`}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Unique Locations */}
               <div className="bg-[#FAFAFA] border border-[#E5E7EB] p-3 flex items-start gap-2.5">
@@ -670,10 +710,46 @@ const ValidationResults = ({
               </div>
             </div>
 
-            {(hasMissingSeq || multiDist || multiTwn) && (
-              <div className="mt-3 pt-2.5 border-t border-[#E5E7EB] flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            {(hasMissingSeq || multiDist || multiTwn || hasBlankOptional || hasMissingBothParents || hasOccupationWarnings) && (
+              <div className="mt-3 pt-2.5 border-t border-[#E5E7EB] flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]">
+                {hasMissingBothParents && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFieldFilter('အဖေ / အမေအမည်');
+                      setActiveTab('errors');
+                    }}
+                    className="px-2 py-0.5 text-[11px] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA] my-myanmar transition-colors"
+                  >
+                    အဖေ/အမေ နှစ်ဦးလုံးဗလာ: <span className="font-mono font-semibold">{fs.missingBothParentsCount}</span>
+                  </button>
+                )}
+                {hasOccupationWarnings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFieldFilter('အလုပ်အကိုင် စာလုံးပေါင်း');
+                      setActiveTab('errors');
+                    }}
+                    className="px-2 py-0.5 text-[11px] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA] my-myanmar transition-colors"
+                  >
+                    အလုပ်အကိုင် စာလုံးပေါင်း: <span className="font-mono font-semibold">{fs.occupationWarningCount}</span>
+                  </button>
+                )}
+                {hasBlankOptional && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFieldFilter('အလုပ်အကိုင် (ဗလာ)');
+                      setActiveTab('errors');
+                    }}
+                    className="px-2 py-0.5 text-[11px] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA] my-myanmar transition-colors"
+                  >
+                    အလုပ်အကိုင်ဗလာ: <span className="font-mono font-semibold">{fs.blankOccupationCount}</span>
+                  </button>
+                )}
                 {hasMissingSeq && (
-                  <p className="text-[#92400E] my-myanmar">
+                  <p className="text-[#B91C1C] my-myanmar">
                     <span className="font-semibold">ကျော်သွားသော အထစ နံပါတ်များ:</span>{' '}
                     {fs.missingSequenceNumbers.slice(0, 12).join('၊ ')}
                     {fs.missingSequenceNumbers.length > 12
@@ -698,6 +774,137 @@ const ValidationResults = ({
           </div>
         );
       })()}
+
+      {/* Dedicated Duplicate Ta'ang Land ID Finder Panel */}
+      {duplicateTaangLandIds.length > 0 && (
+        <div className="bg-white border border-[#FECACA]">
+          <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <CreditCard size={18} className="text-[#DC2626] flex-shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-[13.5px] font-semibold text-[#7F1D1D] my-myanmar">
+                    Duplicate Ta&apos;ang Land ID Finder (တအာင်းပြည်မြေအမှတ် ထပ်နေသူများ)
+                  </h3>
+                  <span className="text-[11px] font-mono font-semibold bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA] px-2 py-0.5 tabular-nums">
+                    {duplicateTaangLandIds.length} IDs ·{' '}
+                    {duplicateTaangLandIds.reduce((sum, g) => sum + g.count, 0)} rows
+                  </span>
+                </div>
+                <p className="text-[12px] text-[#991B1B] my-myanmar mt-0.5">
+                  တူညီသော Ta&apos;ang Land ID များကို အုပ်စုလိုက် ပြသထားပါသည် — Excel တွင် Row နံပါတ်အလိုက် ချက်ချင်း ပြင်ဆင်နိုင်ပါသည်။
+                </p>
+              </div>
+            </div>
+
+            <div className="relative w-full sm:w-64 flex-shrink-0">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280] pointer-events-none"
+              />
+              <input
+                type="text"
+                value={dupTlidSearch}
+                onChange={(e) => setDupTlidSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && dupTlidSearch) setDupTlidSearch('');
+                }}
+                placeholder="Search ID, name, household..."
+                aria-label="Filter duplicate Ta'ang Land IDs"
+                className="w-full pl-8 pr-7 py-1.5 text-[12.5px] bg-white border border-[#FECACA] text-[#111827] placeholder-[#6B7280] focus:border-[#DC2626] focus:outline-none"
+              />
+              {dupTlidSearch && (
+                <button
+                  type="button"
+                  onClick={() => setDupTlidSearch('')}
+                  aria-label="Clear duplicate ID search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[#6B7280] hover:text-[#111827]"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredDuplicateTaangLandIds.length === 0 ? (
+            <div className="p-6 text-center text-[13px] text-[#4B5563]">
+              No matching duplicate Ta&apos;ang Land ID records found.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[12.5px]">
+                <thead className="bg-[#FAFAFA] border-b border-[#E5E7EB]">
+                  <tr>
+                    <th className="px-3.5 py-2.5 font-semibold text-[#111827] whitespace-nowrap">
+                      Duplicated Ta&apos;ang Land ID No.
+                    </th>
+                    <th className="px-3.5 py-2.5 font-semibold text-[#111827] w-24 whitespace-nowrap">
+                      Excel Row #
+                    </th>
+                    <th className="px-3.5 py-2.5 font-semibold text-[#111827] whitespace-nowrap">
+                      အိမ်ထောင်စုနံပါတ် (Household No.)
+                    </th>
+                    <th className="px-3.5 py-2.5 font-semibold text-[#111827] whitespace-nowrap">
+                      အမည် (Name)
+                    </th>
+                    <th className="px-3.5 py-2.5 font-semibold text-[#111827] whitespace-nowrap">
+                      မွေးသက္ကရာဇ် (DOB)
+                    </th>
+                    <th className="px-3.5 py-2.5 font-semibold text-[#111827] whitespace-nowrap">
+                      မူရင်းတန်ဖိုး (Raw Value)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {filteredDuplicateTaangLandIds.map((group) =>
+                    group.occurrences.map((occ, occIdx) => (
+                      <tr
+                        key={`${group.id}-${occ.rowNumber}-${occIdx}`}
+                        className={`hover:bg-[#FEF2F2]/40 align-middle ${
+                          occIdx === 0 ? 'border-t-2 border-t-[#FECACA]' : ''
+                        }`}
+                      >
+                        {occIdx === 0 && (
+                          <td
+                            rowSpan={group.occurrences.length}
+                            className="px-3.5 py-2.5 align-top bg-[#FEF2F2]/50 border-r border-[#E5E7EB]"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <code className="font-mono text-[12px] font-semibold text-[#991B1B] break-all">
+                                {group.id}
+                              </code>
+                              <span className="inline-block px-1.5 py-0.5 text-[11px] font-mono font-semibold bg-[#DC2626] text-white tabular-nums">
+                                {group.count}x
+                              </span>
+                            </div>
+                          </td>
+                        )}
+                        <td className="px-3.5 py-2 font-mono font-semibold text-[#B91C1C] tabular-nums">
+                          #{occ.rowNumber}
+                        </td>
+                        <td className="px-3.5 py-2 my-myanmar text-[#111827]">
+                          {occ.householdNo}
+                        </td>
+                        <td className="px-3.5 py-2 my-myanmar font-medium text-[#111827]">
+                          {occ.name}
+                        </td>
+                        <td className="px-3.5 py-2 my-myanmar text-[#4B5563] tabular-nums">
+                          {occ.dob || '—'}
+                        </td>
+                        <td className="px-3.5 py-2">
+                          <code className="px-1.5 py-0.5 bg-[#F3F4F6] border border-[#E5E7EB] text-[#111827] font-mono text-[11.5px] break-all">
+                            {occ.rawValue || '(empty)'}
+                          </code>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Clickable Issue Breakdown Filter Chips */}
       {issueBreakdown.length > 0 && (
@@ -904,16 +1111,25 @@ const ValidationResults = ({
                     <tbody className="divide-y divide-[#E5E7EB] text-[13px]">
                       {paginatedRows.map((err) => {
                         const visibleIssues = getVisibleIssues(err);
+                        const isFileErr = isFileLevelRow(err.rowNumber);
                         return (
                           <tr key={err.rowNumber} className="hover:bg-[#FEF2F2]/40 align-top">
                             <td className="px-4 py-3 font-mono font-semibold text-[#111827] tabular-nums">
-                              #{err.rowNumber}
+                              {isFileErr ? (
+                                <span className="inline-block px-2 py-0.5 text-[11px] bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA]">
+                                  File
+                                </span>
+                              ) : (
+                                `#${err.rowNumber}`
+                              )}
                             </td>
                             <td className="px-4 py-3">
                               <div className="font-medium text-[#111827] my-myanmar">
-                                {err.data.name || (
-                                  <span className="text-[#B91C1C] italic">(မဖြည့်ထား)</span>
-                                )}
+                                {isFileErr
+                                  ? 'ဖိုင်တစ်ခုလုံး (File-level)'
+                                  : err.data.name || (
+                                      <span className="text-[#B91C1C] italic">(မဖြည့်ထား)</span>
+                                    )}
                               </div>
                               <div className="text-[12px] text-[#4B5563] mt-0.5 my-myanmar">
                                 {err.data.household_no || '-'}
@@ -941,7 +1157,7 @@ const ValidationResults = ({
                                   {visibleIssues.map((issue, i) => (
                                     <li
                                       key={i}
-                                      className="border-l-2 border-[#D97706] pl-2.5 text-[12px] sm:text-[13px]"
+                                      className="border-l-2 border-[#DC2626] pl-2.5 text-[12px] sm:text-[13px]"
                                     >
                                       <div className="flex flex-wrap items-center gap-1.5">
                                         <span className="font-semibold text-[#111827] my-myanmar">
@@ -972,18 +1188,21 @@ const ValidationResults = ({
                 <div className="md:hidden divide-y divide-[#E5E7EB]">
                   {paginatedRows.map((err) => {
                     const visibleIssues = getVisibleIssues(err);
+                    const isFileErr = isFileLevelRow(err.rowNumber);
                     return (
                       <div key={err.rowNumber} className="p-4 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[13px] font-semibold bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] px-2 py-0.5 tabular-nums">
-                            Row #{err.rowNumber}
+                            {isFileErr ? 'File' : `Row #${err.rowNumber}`}
                           </span>
                           <span className="text-[12px] text-[#4B5563] my-myanmar truncate">
                             {err.data.household_no || '-'}
                           </span>
                         </div>
                         <div className="text-[14px] font-semibold text-[#111827] my-myanmar">
-                          {err.data.name || '(အမည် မဖြည့်ထား)'}
+                          {isFileErr
+                            ? 'ဖိုင်တစ်ခုလုံး (File-level)'
+                            : err.data.name || '(အမည် မဖြည့်ထား)'}
                         </div>
                         {err.missingFields?.length > 0 && (
                           <div>
@@ -1007,7 +1226,7 @@ const ValidationResults = ({
                             {visibleIssues.map((issue, i) => (
                               <li
                                 key={i}
-                                className="border-l-2 border-[#D97706] pl-2.5 text-[12px]"
+                                className="border-l-2 border-[#DC2626] pl-2.5 text-[12px]"
                               >
                                 <div className="font-semibold text-[#111827] my-myanmar">
                                   {issue.field}:{' '}
@@ -1032,35 +1251,59 @@ const ValidationResults = ({
             {/* WARNINGS VIEW */}
             {activeTab === 'warnings' && (
               <div>
-                {warningBreakdown.length > 1 && (
-                  <div className="px-4 py-2.5 bg-[#FFFBEB]/60 border-b border-[#FDE68A] flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setWarningFieldFilter('ALL')}
-                      className={`px-2 py-0.5 text-[11px] font-medium border transition-colors ${
-                        warningFieldFilter === 'ALL'
-                          ? 'bg-[#92400E] text-white border-[#92400E]'
-                          : 'bg-white text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
-                      }`}
-                    >
-                      All ({checkResults.warnings.length})
-                    </button>
-                    {warningBreakdown.map((item) => (
+                {warningBreakdown.length > 0 && (
+                  <div className="px-4 py-2.5 bg-[#FFFBEB]/60 border-b border-[#FDE68A] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
-                        key={item.label}
                         type="button"
-                        onClick={() =>
-                          setWarningFieldFilter(warningFieldFilter === item.label ? 'ALL' : item.label)
-                        }
-                        className={`px-2 py-0.5 text-[11px] font-medium border transition-colors my-myanmar ${
-                          warningFieldFilter === item.label
+                        onClick={() => setWarningFieldFilter('ALL')}
+                        className={`px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                          warningFieldFilter === 'ALL'
                             ? 'bg-[#92400E] text-white border-[#92400E]'
                             : 'bg-white text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
                         }`}
                       >
-                        {item.label} ({item.count})
+                        All ({checkResults.warnings.length})
                       </button>
-                    ))}
+                      {warningBreakdown.map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={() =>
+                            setWarningFieldFilter(warningFieldFilter === item.label ? 'ALL' : item.label)
+                          }
+                          className={`px-2 py-0.5 text-[11px] font-medium border transition-colors my-myanmar ${
+                            warningFieldFilter === item.label
+                              ? 'bg-[#92400E] text-white border-[#92400E]'
+                              : 'bg-white text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                          }`}
+                        >
+                          {item.label} ({item.count})
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <label
+                        htmlFor="warning-field-filter-select"
+                        className="text-[11px] font-medium text-[#78350F] whitespace-nowrap"
+                      >
+                        Filter:
+                      </label>
+                      <select
+                        id="warning-field-filter-select"
+                        aria-label="Filter warnings by field"
+                        value={warningFieldFilter}
+                        onChange={(e) => setWarningFieldFilter(e.target.value)}
+                        className="text-[12px] bg-white border border-[#FDE68A] text-[#78350F] px-2 py-1 focus:border-[#D97706] focus:outline-none my-myanmar"
+                      >
+                        <option value="ALL">All Warning Categories ({checkResults.warnings.length})</option>
+                        {warningBreakdown.map((item) => (
+                          <option key={item.label} value={item.label}>
+                            {item.label} ({item.count})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 )}
                 <div className="overflow-x-auto">
