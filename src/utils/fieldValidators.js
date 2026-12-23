@@ -536,11 +536,20 @@ export const formatHouseholdNo = (value) => {
 };
 
 // ── Strict validators ──
+const stripInvisible = (value) =>
+  String(value ?? '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .trim();
+
 export const validateHouseholdNo = (value) => {
-  if (!value || typeof value !== 'string' || value.trim() === '') {
+  if (!value || typeof value !== 'string') {
     return 'အိမ်ထောင်စုနံပါတ် မဖြစ်မနေလိုအပ်ပါသည်';
   }
-  const str = value.trim();
+  const str = stripInvisible(value);
+  if (str === '') {
+    return 'အိမ်ထောင်စုနံပါတ် မဖြစ်မနေလိုအပ်ပါသည်';
+  }
   if (str === 'UNKNOWN' || str === 'UNKNOWN-1') {
     return 'အိမ်ထောင်စုနံပါတ်သည် "UNKNOWN" ဖြစ်လို့မရပါ';
   }
@@ -565,8 +574,9 @@ export const validateHouseholdNo = (value) => {
 };
 
 export const validateTaangLandId = (value) => {
-  if (!value || typeof value !== 'string' || value.trim() === '') return null;
-  const str = value.trim();
+  if (!value || typeof value !== 'string') return null;
+  const str = stripInvisible(value);
+  if (str === '') return null;
 
   if (!str.startsWith('No - ')) {
     return 'နံပါတ်ပုံစံသည် "No - " ဖြင့် စတင်ရပါမည် (ဥပမာ - No - 01001412000123456)';
@@ -584,11 +594,13 @@ export const validateTaangLandId = (value) => {
 };
 
 export const validateTaangLandIdDobMatch = (taangLandId, dobDate, rawDobText = '') => {
-  if (!taangLandId || typeof taangLandId !== 'string' || taangLandId.trim() === '') return null;
-  if (validateTaangLandId(taangLandId) !== null) return null;
+  if (!taangLandId || typeof taangLandId !== 'string') return null;
+  const cleanedId = stripInvisible(taangLandId);
+  if (cleanedId === '') return null;
+  if (validateTaangLandId(cleanedId) !== null) return null;
   if (!(dobDate instanceof Date) || Number.isNaN(dobDate.getTime())) return null;
 
-  const digits = String(taangLandId).trim().substring(5);
+  const digits = cleanedId.substring(5);
   const rest = digits.slice(5);
 
   const d = dobDate.getDate();
@@ -615,9 +627,11 @@ export const validateTaangLandIdDobMatch = (taangLandId, dobDate, rawDobText = '
   return `Ta'ang Land ID "${taangLandId}" အတွင်းရှိ မွေးသက္ကရာဇ်ဂဏန်း (${embeddedPreview}) သည် မွေးသက္ကရာဇ်ကော်လံ "${dobDisplay}" (${d}${m}${y}) နှင့် မကိုက်ညီပါ — ID နံပါတ် သို့မဟုတ် မွေးသက္ကရာဇ်ကို ပြန်လည်စစ်ဆေးပါ (DOB encoded in Ta'ang Land ID does not match Date of birth column)`;
 };
 
+const VALID_NRC_TYPES = ['နိုင်', 'ဧည့်', 'ပြု', 'သ', 'သီ', 'စ', 'ယာယီ'];
+
 export const validatePreviousId = (value) => {
   if (!value || typeof value !== 'string') return null;
-  const str = value.trim();
+  const str = stripInvisible(value);
   if (
     str === '' ||
     str === '-' ||
@@ -628,7 +642,8 @@ export const validatePreviousId = (value) => {
     return null;
   }
 
-  const nrcRegex = /^(?:[၁-၉]|၁[၀-၄])\/[\u1000-\u102A\u103B-\u103E]+\([\u1000-\u103E]+\)[၀-၉]{6}$/;
+  const nrcRegex =
+    /^(?:[၁-၉]|၁[၀-၄])\/[\u1000-\u102A\u103B-\u103E]+\((?:နိုင်|ဧည့်|ပြု|သ|သီ|စ|ယာယီ)\)[၀-၉]{6}$/;
   if (nrcRegex.test(str)) {
     return null;
   }
@@ -654,6 +669,11 @@ export const validatePreviousId = (value) => {
 
     if (!str.includes('(') || !str.includes(')')) {
       return `နိုင်ငံသားစိစစ်ရေးကတ် အမျိုးအစား ကွင်းစကွင်းပိတ် ထည့်သွင်းရန် လိုအပ်ပါသည် (ဥပမာ - (နိုင်))`;
+    }
+
+    const typeMatch = str.match(/\(([^)]+)\)/);
+    if (typeMatch && !VALID_NRC_TYPES.includes(typeMatch[1])) {
+      return `နိုင်ငံသားစိစစ်ရေးကတ် အမျိုးအစား "(${typeMatch[1]})" မှားယွင်းနေပါသည် — (နိုင်)၊ (ဧည့်)၊ (ပြု)၊ (သ)၊ (သီ)၊ (စ) သို့မဟုတ် (ယာယီ) ကိုသာ သုံးရပါမည် (Invalid NRC type "(${typeMatch[1]})"; allowed: ${VALID_NRC_TYPES.join(', ')})`;
     }
 
     const digitsMatch = str.match(/[၀-၉0-9]+$/);
@@ -694,7 +714,8 @@ export const detectWardVillageGroupType = (value) => {
 
 export const getExpectedGenderForRelationship = (relationship) => {
   const rel = String(relationship ?? '')
-    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!rel || GENDER_NEUTRAL_RELATIONSHIPS.has(rel)) return null;
@@ -719,8 +740,8 @@ export const getExpectedGenderForRelationship = (relationship) => {
 };
 
 export const validateGenderRelationshipConsistency = (gender, relationship) => {
-  const g = String(gender ?? '').replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '').trim();
-  const rel = String(relationship ?? '').replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '').trim();
+  const g = stripInvisible(gender);
+  const rel = stripInvisible(relationship);
   if (!g || !rel) return null;
 
   const expected = getExpectedGenderForRelationship(rel);
@@ -744,10 +765,13 @@ export const validateGender = (value) => {
 };
 
 export const validateWardVillageGroup = (value) => {
-  if (!value || typeof value !== 'string' || value.trim() === '') {
+  if (!value || typeof value !== 'string') {
     return 'ရပ်ကွက်/ရွာ/အုပ်စု မဖြစ်မနေလိုအပ်ပါသည်';
   }
-  const raw = value.trim();
+  const raw = stripInvisible(value);
+  if (raw === '') {
+    return 'ရပ်ကွက်/ရွာ/အုပ်စု မဖြစ်မနေလိုအပ်ပါသည်';
+  }
   if (/ရက်ကွက်|ရပ်ကွပ်/.test(raw)) {
     return 'စာလုံးပေါင်းမှားနေပါသည် — "ရပ်ကွက်" ဟု မှန်ကန်စွာ ရေးသားပါ';
   }

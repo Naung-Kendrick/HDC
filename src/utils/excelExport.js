@@ -229,7 +229,8 @@ export const sanitizeExportCell = (val) => {
   if (val === null || val === undefined) return '';
   const raw = val instanceof Date ? formatDateCellToMyanmar(val) : String(val);
   const cleaned = raw
-    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (cleaned === '' || cleaned === '-') return cleaned;

@@ -75,7 +75,8 @@ export const normalizeWhitespace = (text) => {
 
 export const cleanText = (val) =>
   String(val ?? '')
-    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 

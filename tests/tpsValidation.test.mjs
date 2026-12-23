@@ -123,8 +123,13 @@ test('Core field validators enforce TPS standards strictly', () => {
     'ကောင်းခါး ရွာ, ဆိုက်ခေါင် အုပ်စု'
   );
 
-  // Previous ID & export normalizer
+  // Previous ID & export normalizer (including strict 7 official NRC types)
   assert.equal(validatePreviousId('၁၃/နမတ(နိုင်)၀၅၀၉၈၃'), null);
+  assert.equal(validatePreviousId('၁၃/နမတ(ဧည့်)၀၅၀၉၈၃'), null);
+  assert.equal(validatePreviousId('၁၃/နမတ(ပြု)၀၅၀၉၈၃'), null);
+  assert.equal(validatePreviousId('၁၃/နမတ(ယာယီ)၀၅၀၉၈၃'), null);
+  assert.ok(validatePreviousId('၁၃/နမတ(နိင်)၀၅၀၉၈၃')); // missing ု in နိုင်
+  assert.ok(validatePreviousId('၁၃/နမတ(မောင်)၀၅၀၉၈၃')); // invalid NRC type
   assert.equal(validatePreviousId('NTU-127191'), null);
   assert.equal(validatePreviousId('E/KME-292998'), null);
   assert.equal(normalizePreviousIdForExport('ntu - 127191'), 'NTU-127191');
@@ -646,4 +651,46 @@ test('Numbered ward file (e.g. ရပ်ကွက်(၃), မိုင်းဘ
   ];
   const res = processData(raw, { sheetNames: ['Sheet1'] });
   assert.equal(res.isValid, true, JSON.stringify(res.errors));
+});
+
+test('Zero-width characters never trigger ghost errors and duplicate English Previous IDs display cleanly without mixed digits', () => {
+  // Trailing \u200B / \uFEFF / \u00A0 across all critical fields must pass cleanly
+  const zwRaw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁\u200B',
+      name: '\uFEFFဦးအောင်မင်း\u200B',
+      previous_id_no: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃\u200B',
+      taang_land_id_no: '\u200BNo - 010031561977010920\u200B',
+      ward_village_group: 'ကောင်းတပ် ရွာ, ကောင်းတပ် အုပ်စု\u200B',
+      township: 'နမ္မတူ\u00A0မြို့နယ်\u200B',
+      district: 'မန်တုံ ခရိုင်\u200B',
+    }),
+  ];
+  const zwRes = processData(zwRaw, { sheetNames: ['Sheet1'] });
+  assert.equal(zwRes.isValid, true, JSON.stringify(zwRes.errors));
+
+  // Duplicate English Previous ID must display as NTU-127191 (NOT NTU-၁၂၇၁၉၁)
+  const dupEngPrevRaw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးအောင်မင်း',
+      previous_id_no: 'NTU-127191',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၂',
+      name: 'ဦးဘစိန်',
+      previous_id_no: 'NTU-127191',
+      taang_land_id_no: '',
+    }),
+  ];
+  const dupRes = processData(dupEngPrevRaw, { sheetNames: ['Sheet1'] });
+  assert.equal(dupRes.isValid, false);
+  assert.equal(dupRes.duplicatePreviousIds.length, 1);
+  assert.equal(dupRes.duplicatePreviousIds[0].id, 'NTU-127191');
+  const prevErr = dupRes.errors[0].spellingIssues.find((s) => s.field === 'ယခင်အမှတ်စဉ်');
+  assert.ok(prevErr.issue.includes('NTU-127191'));
+  assert.equal(prevErr.issue.includes('NTU-၁၂၇၁၉၁'), false);
 });

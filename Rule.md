@@ -70,7 +70,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   5. `\u104E` (`၎`) used mid-word after a consonant: `/[\u1000-\u1021]\u104E/`
 
 ### 3.2 Zero-Width Character Normalization
-- Invisible zero-width characters (`[\u200B-\u200D\uFEFF]`, such as ZWNJ `U+200C` and ZWSP `U+200B` inserted by keyboards) are stripped before trimming and dictionary comparison so visually identical words (e.g. `\u200Cမြေး` vs `မြေး`) validate cleanly.
+- Invisible zero-width characters (`[\u200B-\u200D\uFEFF]`, such as ZWNJ `U+200C` and ZWSP `U+200B` inserted by keyboards) and NBSP (`\u00A0` → regular space) are stripped at cell ingestion in `processData()` and inside every field validator so visually identical values (e.g. `\u200Cမြေး`, `မန်တုံ ခရိုင်\u200B`, `ကောင်းတပ်-၁\u200B`) never trigger ghost errors.
 
 ### 3.3 Prohibition of English Letters & Arabic Digits (`[a-zA-Z0-9]`)
 - `[a-zA-Z0-9]` is **strictly forbidden** in **all columns except**:
@@ -150,11 +150,11 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 ### 4.4 `Previous ID No.` (`previous_id_no`)
 - **Optional**: Empty string `""`, `"-"`, `"N/A"`, `"NA"`, or `"မရှိ"` are accepted as empty/none.
 - If provided, must match **one of 3 accepted regex formats**:
-  1. **Myanmar NRC Format** (State code `၁`–`၁၄` + `/` + Township Myanmar code + `(Type)` + `6` Myanmar digits):
+  1. **Myanmar NRC Format** (State code `၁`–`၁၄` + `/` + Township Myanmar code + official citizen type `(နိုင်)` / `(ဧည့်)` / `(ပြု)` / `(သ)` / `(သီ)` / `(စ)` / `(ယာယီ)` + `6` Myanmar digits):
      ```regex
-     /^(?:[၁-၉]|၁[၀-၄])\/[\u1000-\u102A\u103B-\u103E]+\([\u1000-\u103E]+\)[၀-၉]{6}$/
+     /^(?:[၁-၉]|၁[၀-၄])\/[\u1000-\u102A\u103B-\u103E]+\((?:နိုင်|ဧည့်|ပြု|သ|သီ|စ|ယာယီ)\)[၀-၉]{6}$/
      ```
-     *Example*: `၁၃/နမတ(နိုင်)၀၅၀၉၈၃`
+     *Example*: `၁၃/နမတ(နိုင်)၀၅၀၉၈၃` *(typos like `(နိင်)` or arbitrary words like `(မောင်)` are rejected)*
   2. **Township / District Prefix Code** (`2–10` uppercase English letters or Myanmar consonants + `-` + `4–8` English or Myanmar digits, unmixed):
      ```regex
      /^(?:[A-Z]{2,10}|[\u1000-\u102A]{2,10})-(?:[0-9]{4,8}|[၀-၉]{4,8})$/

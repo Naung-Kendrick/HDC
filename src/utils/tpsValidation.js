@@ -25,7 +25,7 @@ import {
   isExcelFormulaError,
   normalizeDateOfBirth,
   normalizeOccupation,
-  normalizePreviousId,
+  normalizePreviousIdForExport,
   parseAndValidateMyanmarDate,
   validateGender,
   validateGenderRelationshipConsistency,
@@ -337,7 +337,11 @@ export const processData = (rawData, meta = {}) => {
     if (rawTownship !== '') currentTownship = rawTownship;
     if (rawDistrict !== '') currentDistrict = rawDistrict;
 
-    const cell = (key) => (rowData[key] || '').trim();
+    const cell = (key) =>
+      String(rowData[key] || '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/\u00A0/g, ' ')
+        .trim();
 
     const parsedRow = {
       rowNumber: rowNum,
@@ -902,7 +906,7 @@ export const processData = (rawData, meta = {}) => {
       tlidMap.get(canonicalTlid).push(item);
     }
 
-    const rawPrevId = isExcelFormulaError(data.previous_id_no)
+      const rawPrevId = isExcelFormulaError(data.previous_id_no)
       ? ''
       : cleanText(data.previous_id_no);
     if (
@@ -912,10 +916,13 @@ export const processData = (rawData, meta = {}) => {
       rawPrevId.toLowerCase() !== 'na' &&
       rawPrevId !== 'မရှိ'
     ) {
-      const normPrev = normalizePreviousId(rawPrevId).toUpperCase();
-      if (normPrev && normPrev !== '-') {
-        if (!prevIdMap.has(normPrev)) prevIdMap.set(normPrev, []);
-        prevIdMap.get(normPrev).push(item);
+      const displayPrev = normalizePreviousIdForExport(rawPrevId);
+      const matchKey = myanmarToArabicDigits(displayPrev).toUpperCase();
+      if (matchKey && matchKey !== '-') {
+        if (!prevIdMap.has(matchKey)) {
+          prevIdMap.set(matchKey, { displayId: displayPrev, rows: [] });
+        }
+        prevIdMap.get(matchKey).rows.push(item);
       }
     }
 
@@ -1320,10 +1327,12 @@ export const processData = (rawData, meta = {}) => {
 
   // Rule 2B: Dedicated Duplicate Previous ID No. Finder (Hard Error)
   const duplicatePreviousIds = [];
-  for (const [normId, dupRows] of prevIdMap.entries()) {
+  for (const [, entry] of prevIdMap.entries()) {
+    const dupRows = entry.rows;
     if (dupRows.length <= 1) continue;
+    const displayId = entry.displayId;
     duplicatePreviousIds.push({
-      id: normId,
+      id: displayId,
       count: dupRows.length,
       occurrences: dupRows.map((item) => ({
         rowNumber: item.rowNumber,
@@ -1341,7 +1350,7 @@ export const processData = (rawData, meta = {}) => {
         item.data,
         'ယခင်အမှတ်စဉ်',
         item.data.previous_id_no,
-        `ယခင်အမှတ်စဉ် "${normId}" သည် Row ${others} နှင့် ထပ်နေပါသည် (Duplicate Previous ID across rows: ${allRowNums.join(', ')})`
+        `ယခင်အမှတ်စဉ် "${displayId}" သည် Row ${others} နှင့် ထပ်နေပါသည် (Duplicate Previous ID across rows: ${allRowNums.join(', ')})`
       );
     }
   }
