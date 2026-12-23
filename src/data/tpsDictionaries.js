@@ -417,15 +417,13 @@ export const DEPENDENT_NON_ADULT_OCCUPATIONS = new Set([
 ]);
 
 export const ADULT_LABOR_OCCUPATIONS = new Set([
-  'တောင်သူ',
-  'တောင်ယာ',
-  'လယ်ယာ',
-  'လက်ဖက်',
-  'ဝန်ထမ်း',
-  'ယာဉ်မောင်း',
-  'ကုန်သည်',
-  'ရောင်းဝယ်',
   'ပင်စင်စား',
+  'အငြိမ်းစား',
+  'ယာဉ်မောင်း',
+  'ဆရာဝန်',
+  'သူနာပြု',
+  'အုပ်ချုပ်ရေးမှူး',
+  'ဝန်ထမ်း',
 ]);
 
 export const EXCEL_FORMULA_ERROR_REGEX =

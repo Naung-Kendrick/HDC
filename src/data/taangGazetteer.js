@@ -1,6 +1,5 @@
 import {
   cleanText,
-  getLevenshteinDistance,
   isDistinctLegitimatePair,
   stripLocationSuffix,
   toMyanmarSkeleton,
@@ -65,6 +64,8 @@ export const OFFICIAL_TOWNSHIPS = [
   'မိုင်းငေါ့ မြို့နယ်',
   'မိုင်းလုံ မြို့နယ်',
   'မိုင်းဝီး မြို့နယ်',
+  'မိုင်းဘော် မြို့နယ်',
+  'နမ့်ဖတ်ကာ မြို့နယ်',
   'တန့်ယန်း မြို့နယ်',
   'မဘိမ်း မြို့နယ်',
 ];
@@ -90,6 +91,7 @@ export const TOWNSHIP_TYPO_ALIASES = {
   'မိုင်းငေါ မြို့နယ်': 'မိုင်းငေါ့ မြို့နယ်',
   'မိုင်းလုံး မြို့နယ်': 'မိုင်းလုံ မြို့နယ်',
   'မိုင်းဝီ မြို့နယ်': 'မိုင်းဝီး မြို့နယ်',
+  'မိုင်းဘော မြို့နယ်': 'မိုင်းဘော် မြို့နယ်',
 };
 
 // Canonical Ward, Village Group, and Village base names (without trailing ရပ်ကွက်/အုပ်စု/ရွာ)
@@ -223,11 +225,7 @@ export const checkDistrictGazetteer = (district) => {
   for (const official of OFFICIAL_DISTRICTS) {
     const offBase = stripAdminSuffix(official, 'ခရိုင်');
     if (isDistinctLegitimatePair(base, offBase)) continue;
-    const isSkelMatch = baseSkel && baseSkel === toMyanmarSkeleton(offBase);
-    const isCloseEdit =
-      Math.min(base.length, offBase.length) >= 3 &&
-      getLevenshteinDistance(base, offBase) <= (Math.min(base.length, offBase.length) >= 5 ? 2 : 1);
-    if (isSkelMatch || isCloseEdit) {
+    if (baseSkel && baseSkel === toMyanmarSkeleton(offBase)) {
       return `ခရိုင်အမည် "${val}" သည် စံစာရင်းနှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — "${official}" ကို ဆိုလိုပါသလား? (Possible district typo "${val}"; official gazetteer spelling is "${official}")`;
     }
   }
@@ -251,11 +249,7 @@ export const checkTownshipGazetteer = (township) => {
   for (const official of OFFICIAL_TOWNSHIPS) {
     const offBase = stripAdminSuffix(official, 'မြို့နယ်');
     if (isDistinctLegitimatePair(base, offBase)) continue;
-    const isSkelMatch = baseSkel && baseSkel === toMyanmarSkeleton(offBase);
-    const isCloseEdit =
-      Math.min(base.length, offBase.length) >= 3 &&
-      getLevenshteinDistance(base, offBase) <= (Math.min(base.length, offBase.length) >= 5 ? 2 : 1);
-    if (isSkelMatch || isCloseEdit) {
+    if (baseSkel && baseSkel === toMyanmarSkeleton(offBase)) {
       return `မြို့နယ်အမည် "${val}" သည် စံစာရင်းနှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — "${official}" ကို ဆိုလိုပါသလား? (Possible township typo "${val}"; official gazetteer spelling is "${official}")`;
     }
   }

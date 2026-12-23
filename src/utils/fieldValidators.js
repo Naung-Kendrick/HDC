@@ -509,6 +509,12 @@ export const autoCorrectWardVillageGroup = (value) => {
       seg = seg.replace(/ရွာအုပ်စု/g, 'အုပ်စု');
       seg = seg.replace(/ကျေးရွာ/g, 'ရွာ');
 
+      // Normalize numbered ward spacing: "ရပ်ကွက် (၃)" -> "ရပ်ကွက်(၃)"
+      const numberedWardMatch = seg.match(/^ရပ်ကွက်\s*\(\s*([၀-၉]+(?:\s*[-/]\s*[\u1000-\u1021၀-၉]+)?)\s*\)$/);
+      if (numberedWardMatch) {
+        return `ရပ်ကွက်(${numberedWardMatch[1].replace(/\s+/g, '')})`;
+      }
+
       const suffixMatch = seg.match(/^(.+?)\s*(ရပ်ကွက်|ရွာ|အုပ်စု)$/);
       if (suffixMatch) {
         const baseName = suffixMatch[1].trim();
@@ -757,8 +763,20 @@ export const validateWardVillageGroup = (value) => {
   const segments = raw.split(',').map((s) => s.trim()).filter(Boolean);
   for (const seg of segments) {
     if (seg === 'ရပ်ကွက်' || seg === 'ရွာ' || seg === 'အုပ်စု') {
-      return `ရပ်ကွက် / ရွာ / အုပ်စု အမည် မပါရှိပါ — "${seg}" ရှေ့တွင် အမည်ဖြည့်သွင်းပါ (Location name required before "${seg}", e.g. "အောင်ချမ်းသာ ${seg}")`;
+      return `ရပ်ကွက် / ရွာ / အုပ်စု အမည် မပါရှိပါ — "${seg}" ရှေ့တွင် အမည်ဖြည့်သွင်းပါ (Location name required before "${seg}", e.g. "အောင်ချမ်းသာ ${seg}" or "ရပ်ကွက်(၁)")`;
     }
+
+    // Allow numbered wards without a separate proper name: e.g. "ရပ်ကွက်(၁)", "ရပ်ကွက် (၃)", "ရပ်ကွက်(၁-က)", "ရပ်ကွက် ၃"
+    const numberedWardParen = seg.match(/^ရပ်ကွက်\s*\(\s*([၀-၉]+)(?:\s*[-/]\s*[\u1000-\u1021၀-၉]+)?\s*\)$/);
+    const numberedWardSpace = seg.match(/^ရပ်ကွက်\s+([၀-၉]+)$/);
+    if (numberedWardParen || numberedWardSpace) {
+      const numStr = (numberedWardParen || numberedWardSpace)[1];
+      if (parseInt(myanmarToArabicDigits(numStr), 10) === 0) {
+        return `ရပ်ကွက်အမှတ် "${seg}" သည် ၀ (0) မဖြစ်ရပါ — ၁ မှ စတင်ရပါမည် (Ward number cannot be 0; must start from 1)`;
+      }
+      continue;
+    }
+
     if (
       (seg.endsWith('ရပ်ကွက်') && !seg.endsWith(' ရပ်ကွက်')) ||
       (seg.endsWith('ရွာ') && !seg.endsWith(' ရွာ')) ||
@@ -771,7 +789,7 @@ export const validateWardVillageGroup = (value) => {
     }
     const suffixMatch = seg.match(/^(.+) (ရပ်ကွက်|ရွာ|အုပ်စု)$/);
     if (!suffixMatch || !suffixMatch[1].trim()) {
-      return `"${seg}" သည် " ရပ်ကွက်" ၊ " ရွာ" သို့မဟုတ် " အုပ်စု" ဖြင့် အဆုံးသတ်ရမည် — ဥပမာ "အောင်မေတ္တာ ရပ်ကွက်" ၊ "အောင်ချမ်းသာ ရွာ" ၊ "အောင်မင်္ဂလာ အုပ်စု" (Each segment must end with " ရပ်ကွက်", " ရွာ", or " အုပ်စု")`;
+      return `"${seg}" သည် " ရပ်ကွက်" ၊ " ရွာ" ၊ " အုပ်စု" ဖြင့် အဆုံးသတ်ရမည် သို့မဟုတ် နံပါတ်တပ် ရပ်ကွက်ပုံစံ "ရပ်ကွက်(၁)" ဖြစ်ရမည် — ဥပမာ "အောင်မေတ္တာ ရပ်ကွက်" ၊ "ရပ်ကွက်(၃)" ၊ "အောင်ချမ်းသာ ရွာ" ၊ "အောင်မင်္ဂလာ အုပ်စု" (Each segment must end with " ရပ်ကွက်", " ရွာ", or " အုပ်စု", or use numbered ward format like "ရပ်ကွက်(၃)")`;
     }
   }
   return null;

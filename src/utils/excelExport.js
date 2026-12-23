@@ -279,7 +279,10 @@ const normalizeVerifiedCellValue = (key, rawVal) => {
     case 'occupation':
       return normalizeOccupation(str);
     case 'ward_village_group':
-      return normalizeCommaList(str);
+      return normalizeCommaList(str).replace(
+        /ရပ်ကွက်\s*\(\s*([၀-၉]+(?:\s*[-/]\s*[\u1000-\u1021၀-၉]+)?)\s*\)/g,
+        (_, inner) => `ရပ်ကွက်(${inner.replace(/\s+/g, '')})`
+      );
     default:
       return str;
   }

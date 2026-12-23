@@ -107,10 +107,17 @@ test('Core field validators enforce TPS standards strictly', () => {
   assert.equal(checkGenderNamePrefixWarning('မေတ္တာအောင်', 'ကျား'), null);
   assert.ok(checkGenderNamePrefixWarning('မအေး', 'ကျား'));
 
-  // Ward / Village / Group strict suffix
+  // Ward / Village / Group strict suffix + numbered wards (e.g. ရပ်ကွက်(၃))
   assert.equal(validateWardVillageGroup('ကောင်းတပ် ရွာ, ကောင်းတပ် အုပ်စု'), null);
+  assert.equal(validateWardVillageGroup('ရပ်ကွက်(၃)'), null);
+  assert.equal(validateWardVillageGroup('ရပ်ကွက် (၁)'), null);
+  assert.equal(validateWardVillageGroup('ရပ်ကွက်(၁-က)'), null);
+  assert.equal(validateWardVillageGroup('ရပ်ကွက် ၃'), null);
+  assert.ok(validateWardVillageGroup('ရပ်ကွက်(၀)'));
+  assert.ok(validateWardVillageGroup('ရပ်ကွက်()'));
   assert.ok(validateWardVillageGroup('ရွာ'));
   assert.ok(validateWardVillageGroup('ကောင်းခါးရွာသစ်'));
+  assert.equal(autoCorrectWardVillageGroup('ရက်ကွက် (၃)'), 'ရပ်ကွက်(၃)');
   assert.equal(
     autoCorrectWardVillageGroup('ကောင်းခါးကျေးရွာ၊ဆိုက်ခေါင်ကျေးရွာအုပ်စု'),
     'ကောင်းခါး ရွာ, ဆိုက်ခေါင် အုပ်စု'
@@ -412,4 +419,231 @@ test('processData produces grouped duplicatePreviousIds and duplicatePersons (in
   assert.equal(res.fileSummary.duplicatePersonRowsCount, 4);
   assert.ok(res.duplicatePersons.some((g) => g.matchType === 'father' && g.name === 'ဦးအောင်မင်း'));
   assert.ok(res.duplicatePersons.some((g) => g.matchType === 'mother' && g.name === 'ဒေါ်စုစု'));
+});
+
+test('Remarried households, step-parents, rural age gaps, and adult students pass cleanly while impossible age inversions fail', () => {
+  // Real-world remarried household: Father (50) + 2nd Wife (30) + Daughter (22) + Grandchild (20) + Stepmother listed as မိခင် (58) + Adult student (34)
+  const validRemarried = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးအောင်မင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၇၅', // 50 yrs
+      gender: 'ကျား',
+      household_relationship: 'ဦးစီး',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်စုစု',
+      date_of_birth: '၁၅.၀၆.၁၉၉၅', // 30 yrs (second wife, only 8 yrs older than daughter)
+      gender: 'မ',
+      fathers_name: 'ဦးစိန်',
+      mothers_name: 'ဒေါ်အေး',
+      household_relationship: 'ဇနီး',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'နန်းစံမိုး',
+      date_of_birth: '၁၅.၀၆.၂၀၀၃', // 22 yrs (daughter from 1st marriage, even if mother's name filled with 2nd wife)
+      gender: 'မ',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်စုစု',
+      household_relationship: 'သမီး',
+      occupation: 'တောင်သူ',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်လေး',
+      date_of_birth: '၁၅.၀၆.၂၀၀၅', // 20 yrs grandchild (gap = 30, or test 20-yr gap -> 1995 -> 30 vs 50)
+      gender: 'ကျား',
+      fathers_name: 'ဦးထွန်း',
+      mothers_name: 'ဒေါ်လှ',
+      household_relationship: 'မြေး',
+      occupation: 'ကျောင်းသား',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်ခင်',
+      date_of_birth: '၁၅.၀၆.၁၉၆၇', // 58 yrs (only 8 yrs older than head, e.g. stepmother listed as မိခင်)
+      gender: 'မ',
+      fathers_name: 'ဦးမောင်',
+      mothers_name: 'ဒေါ်သန်း',
+      household_relationship: 'မိခင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်ဝင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၉၁', // 34 yrs adult student
+      gender: 'ကျား',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်မြ',
+      household_relationship: 'သား',
+      occupation: 'ကျောင်းသား',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+
+  const passRes = processData(validRemarried, { sheetNames: ['Sheet1'] });
+  assert.equal(passRes.isValid, true, JSON.stringify(passRes.errors));
+
+  // Impossible inversions MUST still fail: grandchild >= head, parent <= head, toddler < 4 as student
+  const impossible = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးအောင်မင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၈၀', // 45 yrs
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်ကြီး',
+      date_of_birth: '၁၅.၀၆.၁၉၇၈', // 47 yrs grandchild > 45 head
+      gender: 'ကျား',
+      fathers_name: 'ဦးထွန်း',
+      mothers_name: 'ဒေါ်လှ',
+      household_relationship: 'မြေး',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဦးသိန်း',
+      date_of_birth: '၁၅.၀၆.၁၉၈၅', // 40 yrs father < 45 head
+      gender: 'ကျား',
+      fathers_name: 'ဦးစံ',
+      mothers_name: 'ဒေါ်တင်',
+      household_relationship: 'ဖခင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်ငယ်',
+      date_of_birth: '၁၅.၀၆.၂၀၂၃', // 2 yrs toddler listed as ကျောင်းသား
+      gender: 'ကျား',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်မြ',
+      household_relationship: 'သား',
+      occupation: 'ကျောင်းသား',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const failRes = processData(impossible, { sheetNames: ['Sheet1'] });
+  assert.equal(failRes.isValid, false);
+  assert.ok(failRes.errors.find((e) => e.rowNumber === 3)?.spellingIssues.some((s) => s.field === 'အသက် နှင့် တော်စပ်ပုံ'));
+  assert.ok(failRes.errors.find((e) => e.rowNumber === 4)?.spellingIssues.some((s) => s.field === 'အသက် နှင့် တော်စပ်ပုံ'));
+  assert.ok(failRes.errors.find((e) => e.rowNumber === 5)?.spellingIssues.some((s) => s.field === 'အသက် နှင့် အလုပ်အကိုင်'));
+});
+
+test('Rural child occupation rule allows age 6+ farming/trade while blocking toddlers (<6) and impossible roles (<12)', () => {
+  // 8-year-old helping family with တောင်သူ must PASS
+  const validChildFarming = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးအောင်မင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၈၀',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'စိုင်းအောင်မိန်း',
+      date_of_birth: '၁၅.၀၆.၂၀၁၇', // 8 yrs in 2025
+      gender: 'ကျား',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်မြ',
+      household_relationship: 'သား',
+      occupation: 'တောင်သူ',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const passRes = processData(validChildFarming, { sheetNames: ['Sheet1'] });
+  assert.equal(passRes.isValid, true, JSON.stringify(passRes.errors));
+
+  // Toddler (3 yrs) marked တောင်သူ and 8-year-old marked ပင်စင်စား MUST fail
+  const invalidChildOcc = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးအောင်မင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၈၀',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်လေး',
+      date_of_birth: '၁၅.၀၆.၂၀၂၂', // 3 yrs toddler
+      gender: 'ကျား',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်မြ',
+      household_relationship: 'သား',
+      occupation: 'တောင်သူ',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်ထွန်း',
+      date_of_birth: '၁၅.၀၆.၂၀၁၇', // 8 yrs impossible retiree
+      gender: 'ကျား',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်မြ',
+      household_relationship: 'သား',
+      occupation: 'ပင်စင်စား',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const failRes = processData(invalidChildOcc, { sheetNames: ['Sheet1'] });
+  assert.equal(failRes.isValid, false);
+  assert.ok(failRes.errors.find((e) => e.rowNumber === 3)?.spellingIssues.some((s) => s.field === 'အသက် နှင့် အလုပ်အကိုင်'));
+  assert.ok(failRes.errors.find((e) => e.rowNumber === 4)?.spellingIssues.some((s) => s.field === 'အသက် နှင့် အလုပ်အကိုင်'));
+});
+
+test('Numbered ward file (e.g. ရပ်ကွက်(၃), မိုင်းဘော် မြို့နယ်, မိုင်းဘော်(၃)-၁) passes end-to-end', () => {
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'မိုင်းဘော်(၃)-၁',
+      name: 'ဦးနေလင်း',
+      ward_village_group: 'ရပ်ကွက်(၃)',
+      township: 'မိုင်းဘော် မြို့နယ်',
+      district: 'မန်တုံ ခရိုင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်ရင်ချန်',
+      date_of_birth: '၂၀.၀၈.၁၉၈၀',
+      gender: 'မ',
+      fathers_name: 'ဦးစိန်',
+      mothers_name: 'ဒေါ်အေး',
+      household_relationship: 'ဇနီး',
+      ward_village_group: 'ရပ်ကွက်(၃)',
+      township: 'မိုင်းဘော် မြို့နယ်',
+      district: 'မန်တုံ ခရိုင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const res = processData(raw, { sheetNames: ['Sheet1'] });
+  assert.equal(res.isValid, true, JSON.stringify(res.errors));
 });

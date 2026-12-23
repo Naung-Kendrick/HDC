@@ -200,8 +200,11 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - `ကျေးရွာအုပ်စု` or `ရွာအုပ်စု` → must be `အုပ်စု`
   - `ကျေးရွာ` → must be `ရွာ`
 - **Separator rule**: When specifying both Village and Group, separate them with an **English comma (`,`)** only — Myanmar comma `၊` is forbidden. Write Village first, then Group (e.g. `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု`).
-- **Mandatory Name + Single Space + Suffix End Rule**: Bare segment values (`"ရပ်ကွက်"`, `"ရွာ"`, `"အုပ်စု"` alone) are rejected. Every comma-separated segment must **end** with `" ရပ်ကွက်"`, `" ရွာ"`, or `" အုပ်စု"` preceded by a non-empty name and **exactly one space** (e.g. `"ကောင်းခါးရွာသစ်"` without a trailing `" ရွာ"` is rejected):
+- **Mandatory Name + Single Space + Suffix End Rule (or Numbered Ward Format)**: Bare segment values (`"ရပ်ကွက်"`, `"ရွာ"`, `"အုပ်စု"` alone) are rejected. Every comma-separated segment must either:
+  1. **End** with `" ရပ်ကွက်"`, `" ရွာ"`, or `" အုပ်စု"` preceded by a non-empty name and **exactly one space** (e.g. `"ကောင်းခါးရွာသစ်"` without a trailing `" ရွာ"` is rejected), **OR**
+  2. Use the **Numbered Ward Format** when a ward has no separate proper name: `ရပ်ကွက်(၁)`, `ရပ်ကွက်(၃)`, `ရပ်ကွက် (၃)`, `ရပ်ကွက်(၁-က)`, or `ရပ်ကွက် ၃` (non-zero Myanmar digits only; normalized to `ရပ်ကွက်(၃)` on Verified export).
   - `အောင်မေတ္တာ ရပ်ကွက်` (valid) vs `အောင်မေတ္တာရပ်ကွက်` (invalid)
+  - `ရပ်ကွက်(၃)` (valid) vs `ရပ်ကွက်(၀)` (invalid)
   - `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု` (valid)
 
 ### 4.7 `Township` (`township`) & `District` (`district`)
@@ -325,11 +328,11 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
    - **Age Reference Date**: Uses exact calendar age relative to the row's valid `submission_date` when available (falling back to today's date) so older files remain stable when re-checked in a later year.
    - **Extreme Age Check (`အသက် နှင့် မွေးသက္ကရာဇ်`)**: Flags any row with calculated age **`> 110` years** as a Hard Error to catch mistyped birth years (e.g. `၁၉၀၂` vs `၂၀၀၂`).
    - **Intra-Household Parent Name Spelling Consistency (`မိဘအမည် ကိုက်ညီမှု`)**: Compares each `သား`/`သမီး` row's `fathers_name` / `mothers_name` against the household's male/female `ဦးစီး`/`ဇနီး`/`ခင်ပွန်း` name; flags close spelling typos (matching Myanmar skeleton or Levenshtein `<= 2`, min length `>= 3`) while ignoring completely distinct step-parent names.
-   - **Child & Grandchild Age Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `သား`/`သမီး` who are `>= parentAge` or `< 12` years younger than `ဦးစီး` (or matching `ဇနီး`/`ခင်ပွန်း`), and `မြေး` who are `>= headAge` or `< 24` years younger than `ဦးစီး`.
-   - **Parent / Grandparent vs. Head Age Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` who are `<= headAge` or `< 12` years older than `ဦးစီး`, and `အဘိုး`/`အဘွား` who are `<= headAge` or `< 24` years older than `ဦးစီး`.
+   - **Child & Grandchild Age Inversion Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Never compares `သား`/`သမီး` against `ဇနီး`/`ခင်ပွန်း` (supports remarried households with younger stepmothers/stepfathers). Flags `သား`/`သမီး` **only** when their parent name matches `ဦးစီး` AND `childAge >= headAge` (impossible biological inversion). Flags `မြေး` **only** when `grandchildAge >= headAge` (no 24-year gap restriction).
+   - **Parent / Grandparent vs. Head Age Inversion Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` or `အဘိုး`/`အဘွား` **only** when `<= headAge` (impossible inversion; no 12/24-year gap restriction so remarriage/step-parents and rural early marriages pass cleanly).
    - **Underage Head or Spouse (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဦးစီး`, `ဇနီး`, or `ခင်ပွန်း` aged `< 15`.
-   - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` or `> 30`.
-   - **Young Child with Adult Occupation (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags age `< 6` with any non-dependent occupation (outside `မှီခို`, `မရှိ`, `ကလေး`, `မူကြို`, `ကျောင်းသား`, `ကျောင်းသူ`), and age `< 10` with adult labor/employment (`တောင်သူ`, `တောင်ယာ`, `လယ်ယာ`, `လက်ဖက်`, `ဝန်ထမ်း`, `ယာဉ်မောင်း`, `ကုန်သည်`, `ရောင်းဝယ်`, `ပင်စင်စား`).
+   - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` (no upper age limit so adult university/religious/vocational students pass cleanly).
+   - **Young Child with Impossible Occupation (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags age `< 6` (infants/toddlers 0–5) with any non-dependent occupation (outside `မှီခို`, `မရှိ`, `ကလေး`, `မူကြို`, `ကျောင်းသား`, `ကျောင်းသူ`), and age `< 12` **only** with strictly impossible adult-credential/retiree roles (`ပင်စင်စား`, `အငြိမ်းစား`, `ယာဉ်မောင်း`, `ဆရာဝန်`, `သူနာပြု`, `အုပ်ချုပ်ရေးမှူး`, `ဝန်ထမ်း`). Family farming/trade occupations (`တောင်သူ`, `တောင်ယာ`, `လယ်ယာ`, `လက်ဖက်`, `ရောင်းဝယ်`, `ကုန်သည်`) are allowed from age `6+`.
 4. **Parent Name Requirement & Non-Blank Occupation (Hard Errors)**
    - **At Least One Parent Name Required (Hard Error)**: Every row must contain at least `Father's Name` **or** `Mother's Name`. Having only one of the two passes cleanly; leaving **both** blank (or `'-'`) triggers a **Hard Error** (`အဖေ / အမေအမည်`) and increments `fileSummary.missingBothParentsCount`.
    - **Non-Blank `Occupation` (Hard Error)**: Leaving `Occupation` blank or `'-'` triggers a **Hard Error** (`အလုပ်အကိုင် (ဗလာ)`) and is counted in `fileSummary.blankOccupationCount` and `exportErrorReport()`.

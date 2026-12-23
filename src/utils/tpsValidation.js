@@ -630,11 +630,11 @@ export const processData = (rawData, meta = {}) => {
         hasCriticalError = true;
       }
 
-      if ((occClean === 'ကျောင်းသား' || occClean === 'ကျောင်းသူ') && (age < 4 || age > 30)) {
+      if ((occClean === 'ကျောင်းသား' || occClean === 'ကျောင်းသူ') && age < 4) {
         spellingIssues.push({
           field: 'အသက် နှင့် အလုပ်အကိုင်',
           value: `${occClean} (${ageMm} နှစ်)`,
-          issue: `အလုပ်အကိုင် "${occClean}" ဖြစ်သော်လည်း အသက် ${ageMm} နှစ် ဖြစ်နေပါသည် (ပုံမှန် ၄ မှ ၃၀ နှစ်အတွင်း) — မွေးသက္ကရာဇ် သို့မဟုတ် အလုပ်အကိုင်ကို ပြန်လည်စစ်ဆေးပါ (Unusual student age: ${age} years old)`,
+          issue: `အလုပ်အကိုင် "${occClean}" ဖြစ်သော်လည်း အသက် ${ageMm} နှစ် (၄ နှစ်အောက်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် အလုပ်အကိုင်ကို ပြန်လည်စစ်ဆေးပါ (Child under 4 years old listed as student: ${age} years old)`,
         });
         hasCriticalError = true;
       }
@@ -647,11 +647,11 @@ export const processData = (rawData, meta = {}) => {
             issue: `အသက် ${ageMm} နှစ် (၆ နှစ်အောက်) ကလေးငယ်တွင် အလုပ်အကိုင် "${occClean}" ဖြည့်သွင်းထားပါသည် — မှန်ကန်မှု ရှိ/မရှိ ပြန်လည်စစ်ဆေးပါ (Young child age ${age} has non-dependent occupation "${occClean}")`,
           });
           hasCriticalError = true;
-        } else if (age < 10 && ADULT_LABOR_OCCUPATIONS.has(occClean)) {
+        } else if (age < 12 && ADULT_LABOR_OCCUPATIONS.has(occClean)) {
           spellingIssues.push({
             field: 'အသက် နှင့် အလုပ်အကိုင်',
             value: `${occClean} (${ageMm} နှစ်)`,
-            issue: `အသက် ${ageMm} နှစ် (၁၀ နှစ်အောက်) ကလေးငယ်တွင် လူကြီးအလုပ်အကိုင် "${occClean}" ဖြည့်သွင်းထားပါသည် — မှန်ကန်မှု ရှိ/မရှိ ပြန်လည်စစ်ဆေးပါ (Child under 10 age ${age} has adult occupation "${occClean}")`,
+            issue: `အသက် ${ageMm} နှစ် (၁၂ နှစ်အောက်) ကလေးငယ်တွင် မဖြစ်နိုင်သော လူကြီးအလုပ်အကိုင် "${occClean}" ဖြည့်သွင်းထားပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် အလုပ်အကိုင်ကို ပြန်လည်စစ်ဆေးပါ (Child under 12 age ${age} has adult-only occupation "${occClean}")`,
           });
           hasCriticalError = true;
         }
@@ -1143,33 +1143,32 @@ export const processData = (rawData, meta = {}) => {
       }
     }
 
-    // Child vs. Head / matching Spouse Age Logic
+    // Child vs. Biological Head Age Inversion Check (only when parent name matches Head;
+    // never compares against Spouse to avoid false positives on remarried households)
     for (const child of children) {
       if (child.ageYears === null) continue;
       const childAgeMm = arabicToMyanmarDigits(child.ageYears);
       const childFather = cleanText(child.data.fathers_name);
       const childMother = cleanText(child.data.mothers_name);
 
-      const matchedSpouses = spouses.filter((s) => {
-        if (s.ageYears === null) return false;
-        const sName = cleanText(s.data.name);
-        if (!sName || sName === '-') return false;
-        return (
-          (childMother && childMother !== '-' && childMother === sName) ||
-          (childFather && childFather !== '-' && childFather === sName)
-        );
-      });
+      for (const head of heads) {
+        if (head.ageYears === null) continue;
+        const headName = cleanText(head.data.name);
+        if (!headName || headName === '-') continue;
 
-      const anchors = [...heads.filter((h) => h.ageYears !== null), ...matchedSpouses];
+        const matchesHeadAsParent =
+          (childFather &&
+            childFather !== '-' &&
+            (childFather === headName || isLikelyNameTypo(childFather, headName))) ||
+          (childMother &&
+            childMother !== '-' &&
+            (childMother === headName || isLikelyNameTypo(childMother, headName)));
 
-      for (const anchor of anchors) {
-        const diff = anchor.ageYears - child.ageYears;
-        if (child.ageYears >= anchor.ageYears || diff < 12) {
-          const anchorAgeMm = arabicToMyanmarDigits(anchor.ageYears);
-          const msg =
-            child.ageYears >= anchor.ageYears
-              ? `${child.rawRel} (Row ${child.rowNumber}) အသက် (${childAgeMm} နှစ်) သည် ${anchor.rawRel} (Row ${anchor.rowNumber}) အသက် (${anchorAgeMm} နှစ်) ထက် ကြီးနေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Child age ${child.ageYears} at Row ${child.rowNumber} >= ${anchor.rawRel} age ${anchor.ageYears} at Row ${anchor.rowNumber})`
-              : `${child.rawRel} (Row ${child.rowNumber}) အသက် (${childAgeMm} နှစ်) သည် ${anchor.rawRel} (Row ${anchor.rowNumber}) အသက် (${anchorAgeMm} နှစ်) နှင့် အသက်ကွာခြားချက် ၁၂ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Age gap between child age ${child.ageYears} at Row ${child.rowNumber} and ${anchor.rawRel} age ${anchor.ageYears} at Row ${anchor.rowNumber} is under 12 years)`;
+        if (!matchesHeadAsParent) continue;
+
+        if (child.ageYears >= head.ageYears) {
+          const headAgeMm = arabicToMyanmarDigits(head.ageYears);
+          const msg = `${child.rawRel} (Row ${child.rowNumber}) အသက် (${childAgeMm} နှစ်) သည် မိဘအရင်းဖြစ်သူ ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ကြီးနေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Biological child age ${child.ageYears} at Row ${child.rowNumber} >= Head age ${head.ageYears} at Row ${head.rowNumber})`;
           addRowError(
             child.rowNumber,
             child.data,
@@ -1181,19 +1180,15 @@ export const processData = (rawData, meta = {}) => {
       }
     }
 
-    // Grandchild vs. Head Age Logic
+    // Grandchild vs. Head Age Inversion Check (impossible inversion only: grandchild >= head)
     for (const head of heads) {
       if (head.ageYears === null) continue;
       const headAgeMm = arabicToMyanmarDigits(head.ageYears);
       for (const gc of grandchildren) {
         if (gc.ageYears === null) continue;
-        const diff = head.ageYears - gc.ageYears;
-        if (gc.ageYears >= head.ageYears || diff < 24) {
+        if (gc.ageYears >= head.ageYears) {
           const gcAgeMm = arabicToMyanmarDigits(gc.ageYears);
-          const msg =
-            gc.ageYears >= head.ageYears
-              ? `${gc.rawRel} (Row ${gc.rowNumber}) အသက် (${gcAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ကြီးနေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandchild age ${gc.ageYears} at Row ${gc.rowNumber} >= Head age ${head.ageYears} at Row ${head.rowNumber})`
-              : `${gc.rawRel} (Row ${gc.rowNumber}) အသက် (${gcAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) နှင့် အသက်ကွာခြားချက် ၂၄ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Age gap between grandchild age ${gc.ageYears} at Row ${gc.rowNumber} and Head age ${head.ageYears} at Row ${head.rowNumber} is under 24 years)`;
+          const msg = `${gc.rawRel} (Row ${gc.rowNumber}) အသက် (${gcAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ကြီးနေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandchild age ${gc.ageYears} at Row ${gc.rowNumber} >= Head age ${head.ageYears} at Row ${head.rowNumber})`;
           addRowError(
             gc.rowNumber,
             gc.data,
@@ -1205,19 +1200,15 @@ export const processData = (rawData, meta = {}) => {
       }
     }
 
-    // Parent / Grandparent vs. Head Age Logic
+    // Parent / Grandparent vs. Head Age Inversion Check (impossible inversion only: parent/grandparent <= head)
     for (const head of heads) {
       if (head.ageYears === null) continue;
       const headAgeMm = arabicToMyanmarDigits(head.ageYears);
       for (const parent of parents) {
         if (parent.ageYears === null) continue;
-        const diff = parent.ageYears - head.ageYears;
-        if (parent.ageYears <= head.ageYears || diff < 12) {
+        if (parent.ageYears <= head.ageYears) {
           const parentAgeMm = arabicToMyanmarDigits(parent.ageYears);
-          const msg =
-            parent.ageYears <= head.ageYears
-              ? `${parent.rawRel} အသက် (${parentAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ငယ်နေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Parent age ${parent.ageYears} <= Head age ${head.ageYears} at Row ${head.rowNumber})`
-              : `${parent.rawRel} အသက် (${parentAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ၁၂ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) သာ ကြီးနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Parent age ${parent.ageYears} is less than 12 years older than Head age ${head.ageYears} at Row ${head.rowNumber})`;
+          const msg = `${parent.rawRel} အသက် (${parentAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ငယ်နေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Parent age ${parent.ageYears} <= Head age ${head.ageYears} at Row ${head.rowNumber})`;
           addRowError(
             parent.rowNumber,
             parent.data,
@@ -1229,13 +1220,9 @@ export const processData = (rawData, meta = {}) => {
       }
       for (const gp of grandparents) {
         if (gp.ageYears === null) continue;
-        const diff = gp.ageYears - head.ageYears;
-        if (gp.ageYears <= head.ageYears || diff < 24) {
+        if (gp.ageYears <= head.ageYears) {
           const gpAgeMm = arabicToMyanmarDigits(gp.ageYears);
-          const msg =
-            gp.ageYears <= head.ageYears
-              ? `${gp.rawRel} အသက် (${gpAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ငယ်နေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandparent age ${gp.ageYears} <= Head age ${head.ageYears} at Row ${head.rowNumber})`
-              : `${gp.rawRel} အသက် (${gpAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ၂၄ နှစ်အောက် (${arabicToMyanmarDigits(diff)} နှစ်) သာ ကြီးနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandparent age ${gp.ageYears} is less than 24 years older than Head age ${head.ageYears} at Row ${head.rowNumber})`;
+          const msg = `${gp.rawRel} အသက် (${gpAgeMm} နှစ်) သည် ဦးစီး (Row ${head.rowNumber}) အသက် (${headAgeMm} နှစ်) ထက် ငယ်နေသည် သို့မဟုတ် တူညီနေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် တော်စပ်ပုံကို ပြန်လည်စစ်ဆေးပါ (Grandparent age ${gp.ageYears} <= Head age ${head.ageYears} at Row ${head.rowNumber})`;
           addRowError(
             gp.rowNumber,
             gp.data,
