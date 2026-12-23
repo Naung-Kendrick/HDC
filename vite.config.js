@@ -9,12 +9,11 @@ export default defineConfig({
     host: true
   },
   build: {
-    chunkSizeWarningLimit: 1000,
+    chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
         manualChunks: {
-          xlsx: ['xlsx'],
-          'xlsx-style': ['xlsx-js-style'],
+          exceljs: ['exceljs'],
           'occupation-dict': ['./src/data/myanmarOccupationDict.js'],
           vendor: ['react', 'react-dom', 'framer-motion', 'lucide-react', 'papaparse'],
         },

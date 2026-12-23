@@ -6,21 +6,22 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 
 ## 1. File & Workbook Structure Rules
 
-1. **Supported File Formats**: `.xlsx`, `.csv` (UTF-8 encoding, max file size `10 MB`). Legacy `.xls` files are blocked for security — re-save as `.xlsx`.
-2. **Single Sheet Only (Strict)**:
-   - An Excel workbook **must contain only 1 sheet** (`workbook.SheetNames.length === 1`).
-   - Any workbook containing **2 or more sheets** (`sheetNames.length > 1`) **fails verification** (`isValid = false`), triggers the red failure state, and blocks Verified file export.
+1. **Supported File Formats & Engine**: `.xlsx` (parsed and exported via **`exceljs`** — legacy `xlsx@0.18.5` removed for security) and `.csv` (UTF-8 encoding, max file size `10 MB`). Legacy `.xls` files are blocked for security — re-save as `.xlsx`.
+2. **Single Visible Sheet Only — No Hidden Sheets (Strict)**:
+   - An Excel workbook **must contain only 1 visible sheet** (`sheetNames.length === 1`).
+   - Any workbook containing **2 or more sheets** (`sheetNames.length > 1`) OR **any hidden / veryHidden sheet** (`hasHiddenSheets = true`) **fails verification** (`isValid = false`), triggers the red failure state, and blocks Verified file export.
 3. **One File Per Location**: Each uploaded file should represent one Ward (`ရပ်ကွက်`), Village (`ရွာ`), or Village Group (`အုပ်စု`).
 4. **Header & Populated Rows**:
-   - **Row 1** must contain the standard English column headers (matching is **case-insensitive** and trims/collapses extra spaces — e.g., `"House No."` and `"House NO."` both map to `house_no`).
-   - All 8 required standard headers must be present (`missingStandardHeaders.length === 0`), otherwise `isValid = false` and Verified export is blocked.
+   - **Row 1** must contain the standard English column headers (matching normalizes curly quotes/apostrophes `’`, `‘`, `` ` ``, `ʼ` → `'`, strips zero-width/NBSP characters, collapses extra spaces, and is **case-insensitive** — e.g., `"House No."`, `"House NO."`, and `"Father’s Name"` all map cleanly).
+   - All **11 required standard headers** (`Household No.`, `Name`, `Date of birth`, `Gender`, `Household Relationship`, `Nationality`, `Resident Status`, `Religious`, `Ward / Village / Group`, `Township`, `District`) must be present (`missingStandardHeaders.length === 0`) and **no two columns may map to the same field** (`duplicateHeaders.length === 0`), otherwise `isValid = false` and Verified export is blocked.
    - At least **1 populated data row** must exist beneath Row 1 (completely blank rows are skipped).
    - **First data row (Row 2)** and every **`ဦးစီး`** (household head) row must explicitly contain a valid `Household No.` (no silent carry-forward for `ဦးစီး`).
-5. **No Merged Cells & No Duplicate Entries**:
-   - `excelToJson` reads `firstSheet['!merges']` and returns `{ jsonData, sheetNames, merges }`.
+5. **No Merged Cells & No Excel Formula Errors**:
+   - `excelToJson` (powered by `exceljs`) reads `firstSheet.model.merges` and returns `{ jsonData, sheetNames, hiddenSheets, merges, formulaErrors }`.
    - If **any merged cell** exists (`merges.length > 0`), `hasMergedCells = true`, formatted ranges (e.g. `A5:A8`) are reported, `isValid = false`, and Verified export is blocked.
+   - Any cell containing an **Excel formula error** (`#REF!`, `#N/A`, `#VALUE!`, `#NAME?`, `#DIV/0!`, `#NUM!`, `#NULL!`, `#SPILL!`, `#CALC!`) — whether from an `.xlsx` formula cell or a literal string in `.xlsx`/`.csv` — is flagged as a **Hard Error** (`Excel ဖော်မြူလာ အမှား (Formula Error)`) citing the column and cell address, blocking Verified export.
 6. **Carry-Forward Fields Across Household Member Rows**:
-   - When left blank on subsequent **non-head** rows beneath a household head, the following 4 fields inherit the most recent non-empty value above them:
+   - When left blank on subsequent **non-head** rows beneath a household head, the following 4 fields inherit the most recent non-empty value above them (and are explicitly filled into exported Verified `.xlsx` cells):
      - `household_no` (`Household No.`) — **never carried forward on `ဦးစီး` rows**
      - `ward_village_group` (`Ward / Village / Group`)
      - `township` (`Township`)
@@ -36,10 +37,10 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 | 2 | `Name` | `name` | အမည် | **Yes** | Myanmar Unicode only | `မောင်အောင်` |
 | 3 | `Date of birth` | `date_of_birth` | မွေးသက္ကရာဇ် | **Yes** | Myanmar digits + dots (`.`) only | `၁၅.၀၆.၁၉၈၅` |
 | 4 | `Gender` | `gender` | ကျား/မ | **Yes** | Strict dictionary (`"က"` / `"ကျား"` / `"မ"` only) | `က` / `ကျား` / `မ` |
-| 5 | `Father's Name` | `fathers_name` | အဖေရဲ့အမည် | No | Myanmar Unicode only | `ဦးဘ` |
-| 6 | `Mother's Name` | `mothers_name` | အမေရဲ့အမည် | No | Myanmar Unicode only | `ဒေါ်မြ` |
+| 5 | `Father's Name` | `fathers_name` | အဖေရဲ့အမည် | **Conditional (≥1 Parent)** | Myanmar Unicode only | `ဦးဘ` |
+| 6 | `Mother's Name` | `mothers_name` | အမေရဲ့အမည် | **Conditional (≥1 Parent)** | Myanmar Unicode only | `ဒေါ်မြ` |
 | 7 | `Household Relationship` | `household_relationship` | တော်စပ်ပုံ | **Yes** | Strict Myanmar dictionary (234 allowed) | `ဦးစီး` / `ဇနီး` / `သား` |
-| 8 | `Occupation` | `occupation` | အလုပ်အကိုင် | No | Myanmar Unicode **or** English allowed | `တောင်သူ` / `လက်ဖက်` / `NGO` |
+| 8 | `Occupation` | `occupation` | အလုပ်အကိုင် | **Yes** | Myanmar Unicode **or** English allowed (blank is Hard Error) | `တောင်သူ` / `လက်ဖက်` / `NGO` |
 | 9 | `Previous ID No.` | `previous_id_no` | ယခင်အမှတ်စဉ် | Conditional | Myanmar NRC or Regional/Legacy Code | `၁၃/နမတ(နိုင်)၀၅၀၉၈၃` / `E/KME-292998` |
 | 10 | `Ta'ang Land ID No.` | `taang_land_id_no` | တအာင်းပြည်မြေအမှတ် | Conditional | `"No - "` + `15–19` English digits only | `No - 01001412000123456` |
 | 11 | `Nationality` | `nationality` | လူမျိုး | **Yes** | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
@@ -108,6 +109,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   /^[a-zA-Z\u1000-\u109F\s]+(?:\s*\([a-zA-Z\u1000-\u109F0-9၀-၉\s]+\))?\s*[-–—]\s*[0-9၀-၉]+$/
   ```
   *(Combined with the global no-English check on `household_no`, valid values are Myanmar name + optional Myanmar parenthetical number + `-` + Myanmar number, e.g. `ကောင်းတပ်-၁`, `မိုင်းဘော်(၁)-၁`.)*
+- **Non-Zero Sequence**: Trailing household number cannot be `၀` (`0`) — must start from `၁` (`1`).
 
 ### 4.2 `Date of birth` (`date_of_birth`) & `Submission Date` (`submission_date`)
 - **`date_of_birth`** is **Required** (cannot be empty or `-`). If exact day/month is unknown, an estimated valid date must be entered.
@@ -120,6 +122,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - `year`: `1900` to `currentYear`
 - **No Future DOB**: `date_of_birth` cannot be after today's date (`disallowFuture: true`).
 - **`submission_date`**: Optional; when non-empty, strictly verified as a hard error with the same Myanmar-digit dot-separated `d.m.yyyy` / `dd.mm.yyyy` calendar check (no English digits/letters, year `2020` to `currentYear`, **no future date**). If invalid or if **`date_of_birth > submission_date`**, the row is rejected (`hasCriticalError = true`) and blocked from verification.
+- **Excel Auto-Fill Drag Series Detection (Hard Error)**: Consecutive rows showing `+1 year` (3+ rows, e.g. `၃၀.၉.၂၀၂၅` → `၃၀.၉.၂၀၂၆` → `၃၀.၉.၂၀၂၇`) or `+1 day` (4+ rows) on `submission_date` are flagged as Hard Errors instructing staff to use *Copy Cells*.
 
 ### 4.2b `Gender` (`gender`)
 - **Required** on every row (`ကျား/မ`).
@@ -129,12 +132,12 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - `"မ"` (Female)
 - Invisible zero-width characters (`[\u200B-\u200D\uFEFF]`) and outer whitespace are stripped before comparison.
 - **Any other value** (such as `"ယောက်ျား"`, `"မိန်းမ"`, `"ကျား/မ"`, `"M"`, `"F"`, `"Male"`, `"Female"`, etc.) is **strictly rejected** (`hasCriticalError = true`).
-- **Gender vs. Relationship Consistency (Hard Error)**:
-  - Male-only relationships (`ခင်ပွန်း`, `ဖခင်`, `သား`, `သားမက်`, `အစ်ကို`, `မောင်`, `ညီ`, `အဘိုး`, `ဦးလေး`, `တူ`, `ယောက်ဖ`, `ယောက္ခထီး`, `ပထွေး`, `မယားပါသား`, `လင်ပါသား`, `မွေးစားသား`, `မွေးစားဖခင်`) cannot have `gender === 'မ'`.
-  - Female-only relationships (`ဇနီး`, `မိခင်`, `သမီး`, `ချွေးမ`, `အစ်မ`, `ညီမ`, `အဘွား`, `အဒေါ်`, `တူမ`, `ခယ်မ`, `ယောက္ခမ`, `မိထွေး`, `မယားပါသမီး`, `လင်ပါသမီး`, `မွေးစားသမီး`, `မွေးစားမိခင်`) cannot have `gender === 'က'` or `'ကျား'`.
-- **Gender vs. Name Prefix Consistency (Warning)**:
-  - Warns when names starting with `ဦး`, `မောင်`, `ကို`, `မိုင်း`, `စိုင်း`, `ခွန်`, or `ဆလိုင်း` have `gender === 'မ'`.
-  - Warns when names starting with `ဒေါ်`, `လွေး`, `နန်း`, or `မ` (excluding `မောင်`, `မိုင်း`, `မင်း`, `မြတ်`, `မြင့်`, `မိုး`, `မြ`, `မာန်`, `မာဃ`) have `gender` of `'က'` or `'ကျား'`.
+- **Full Gender vs. Relationship Consistency (Hard Error)**:
+  - Evaluates **every** gendered relationship across all 234 entries in `DICTS.relationships` (including compounds, marriage-order prefixes, possessives `"၏"`, cousin modifiers, and half-sibling terms such as `မြေးချွေးမ`, `ပ-အိမ်ထောင် ဇနီး`, `ချွေးမ၏ ဖခင်`, `ယောက်ဖ၏ ဇနီး`, `မအေတူဖအေကွဲ အစ်ကို`).
+  - Male-only roles cannot have `gender === 'မ'`; female-only roles cannot have `gender === 'က'` or `'ကျား'`.
+- **Gender vs. Name Prefix Consistency (Hard Error)**:
+  - Flags as a Hard Error when names starting with `ဦး`, `မောင်`, `ကို`, `မိုင်း`, `စိုင်း`, `ခွန်`, or `ဆလိုင်း` have `gender === 'မ'`.
+  - Flags as a Hard Error when names starting with `ဒေါ်`, `လွေး`, `နန်း`, or `မ` (excluding valid male `မ`-prefixes: `မောင်`, `မိုင်း`, `မင်း`, `မြတ်`, `မြင့်`, `မိုး`, `မြ`, `မာန်`, `မာဃ`, `မျိုး`, `မန်း`, `မွန်`, `မော်`, `မဟာ`, `မြိုင်`, `မြေ`, `မေတ္တာ`, `မှူး`, `မာ`, `မြဲ`, `မြင်`, `မြို့`, `မုန်`, `မေ`) have `gender` of `'က'` or `'ကျား'`.
 
 ### 4.3 `Ta'ang Land ID No.` (`taang_land_id_no`)
 - **Optional (Per Person & Per Household)**: Leave blank for members or households that do not yet have a Ta'ang Land ID card (do not enter partial township-prefix codes like `No - 01003` or `No-01001`).
@@ -184,11 +187,11 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 - **Layer 1 — Offline Myanmar Dictionary + Compound Segmentation + English Allowlist (`အလုပ်အကိုင် စာလုံးပေါင်း`)**:
   - Exact matches in `CANONICAL_OCCUPATIONS` (345+ standard Myanmar & local Mantong/Ta'ang region jobs) or `ALLOWED_ENGLISH_OCCUPATIONS` (150+ case-insensitive job words & acronyms including `TSYU`, `TLA`) pass immediately.
   - Compound local Myanmar jobs (e.g., `ကချင်စာသင်ဆရာ`, `ဆိုင်ကယ်စက်ပြင်`, `သတ္တုတွင်းလုပ်သား`, `လျှပ်စစ်ပြုပြင်ရေး`) are verified via **Forward Longest-Match Segmentation** against `CANONICAL_OCCUPATIONS ∪ MYANMAR_WORD_COMPONENTS` (490+ morphemes), while dotted Myanmar abbreviations (e.g. `သ.တ.လ`, `တအာင်း လ.ဝ.က`) are supported.
-- **Layer 2 — Real-Word & Format Typo Alias Map (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
+- **Layer 2 — Real-Word & Format Typo Alias Map (Hard Error — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
   - Catches real-world TPS field typos with canonical suggestions (e.g. `N.G.O` / `N..G.O` / `ngo` → `NGO`, `I.N.G.O` → `INGO`, `ကုပ္မဏီဝန်ထမ်း` → `ကုမ္ပဏီဝန်ထမ်း`, `စဉ်ပင်ဝန်ထမ်း` → `စည်ပင်ဝန်ထမ်း`, `သံဗန်း` → `သံပန်း`, `ပန်းထိမ်` → `ပန်းတိမ်`, `မှိခို` → `မှီခို`, `တောင်သု` → `တောင်သူ`, `လက်ဖတ်` → `လက်ဖက်`, `ပန်းရန်` → `ပန်းရံ`, `ယဉ်မောင်း` → `ယာဉ်မောင်း`, `သာသနာဝန်ထမ်း` → `သာသနာ့ဝန်ထမ်း`).
-- **Layer 3 — Intra-File Fuzzy Typo Detection (Non-blocking Warning — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
+- **Layer 3 — Intra-File Fuzzy Typo Detection (Hard Error — `အလုပ်အကိုင် စာလုံးပေါင်း`)**:
   - Compares minority occupation spellings against higher-frequency spellings within the same file via tone-insensitive skeleton (`toMyanmarOccupationSkeleton`) and Levenshtein distance (`<= 1`, or `<= 2` when length `>= 5`), with strict false-positive guards (`ကျောင်းသား`/`ကျောင်းသူ`, `တောင်သူ`/`တောင်ယာ`, `လယ်ယာ`/`တောင်ယာ`, `ဆရာ`/`ဆရာမ`, `ဈေးရောင်း`/`ဈေးသည်`, `စက်ပြင်`/`စက်ချုပ်`/`စက်မောင်း`, `ကုန်သည်`/`ကုန်တင်/ချ`, canonical pairs, gendered suffixes, and short ASCII acronyms).
-  - Deduplicated with Layers 1 & 2 so each row receives at most one occupation spelling warning; counted in `fileSummary.occupationWarningCount` alongside `fileSummary.uniqueOccupations`.
+  - Deduplicated with Layers 1 & 2 so each row receives at most one occupation spelling error; counted in `fileSummary.occupationWarningCount` alongside `fileSummary.uniqueOccupations`.
 
 ### 4.6 `Ward / Village / Group` (`ward_village_group`)
 - **Required**, Myanmar Unicode only.
@@ -197,7 +200,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
   - `ကျေးရွာအုပ်စု` or `ရွာအုပ်စု` → must be `အုပ်စု`
   - `ကျေးရွာ` → must be `ရွာ`
 - **Separator rule**: When specifying both Village and Group, separate them with an **English comma (`,`)** only — Myanmar comma `၊` is forbidden. Write Village first, then Group (e.g. `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု`).
-- **Mandatory Suffix & Space Rule**: Every comma-separated segment must contain `ရပ်ကွက်`, `ရွာ`, or `အုပ်စု`, and **must have a space (` `) before the suffix**:
+- **Mandatory Name + Single Space + Suffix End Rule**: Bare segment values (`"ရပ်ကွက်"`, `"ရွာ"`, `"အုပ်စု"` alone) are rejected. Every comma-separated segment must **end** with `" ရပ်ကွက်"`, `" ရွာ"`, or `" အုပ်စု"` preceded by a non-empty name and **exactly one space** (e.g. `"ကောင်းခါးရွာသစ်"` without a trailing `" ရွာ"` is rejected):
   - `အောင်မေတ္တာ ရပ်ကွက်` (valid) vs `အောင်မေတ္တာရပ်ကွက်` (invalid)
   - `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု` (valid)
 
@@ -310,40 +313,50 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
    - **Missing `Household No.` on `ဦးစီး`**: A row with `household_relationship === 'ဦးစီး'` and blank `Household No.` does **not** carry forward the previous household number and fails as a critical hard error.
    - **Exactly One `ဦးစီး` per Household**: Grouping by `household_no`, any household with `0` or `>1` `ဦးစီး` fails as a hard error.
    - **Non-Contiguous Duplicate `Household No.`**: If a `household_no` reappears after a different `household_no` block, it fails as a hard error referencing the first row where it appeared.
-   - **Sequence Gap Warning**: Missing numbers inside a `prefix-number` sequence (e.g., `၁၀၆` → `၁၀၈`, missing `၁၀၇`) emit a warning listing the skipped household number(s).
+   - **Sequence Gap Check (Hard Error)**: Missing numbers inside a `prefix-number` sequence (e.g., `၁၀၆` → `၁၀၈`, missing `၁၀၇`) fail as a file-level Hard Error (`အိမ်ထောင်စုနံပါတ် အစဉ်`) listing the skipped household number(s).
 2. **Duplicate Detection Within the File (Hard Errors)**
    - **Dedicated Duplicate `Ta'ang Land ID No.` Finder**: Ignores blanks and placeholders (`-`, `—`, `N/A`, `NA`, `မရှိ`), normalizes formatting/spaces/hyphens/Myanmar digits via `getCanonicalTaangLandIdKey()`, flags all conflicting rows with member names and household numbers, groups them in `duplicateTaangLandIds` (UI Finder panel), and exports a dedicated `Duplicate Taang Land ID` sheet in the Error Report.
-   - **Duplicate `Previous ID No.`** (ignoring blank / `-` / `N/A` / `NA` / `မရှိ`, case-insensitive): flags all conflicting rows.
-   - **Duplicate Person (`Name` + `Date of birth` + `Father's Name`, with `Mother's Name` Fallback)**:
+   - **Dedicated Duplicate `Previous ID No.` Finder**: Ignores blank / `-` / `N/A` / `NA` / `မရှိ`, flags all conflicting rows, groups them in `duplicatePreviousIds` (UI Finder panel), and exports a dedicated `Duplicate Previous ID` sheet in the Error Report.
+   - **Dedicated Duplicate Person Finder (`Name` + `Date of birth` + `Father's Name`, with `Mother's Name` Fallback)**:
      - Primary key: `Name + normalized DOB + Father's Name` when all 3 are non-empty — flags all conflicting rows.
      - Fallback key: `Name + normalized DOB + Mother's Name` when 2+ rows match AND at least one row has a blank `Father's Name` — flags conflicting pairs not already caught by the primary check without duplicate messages.
-3. **Age & Family Logic Checks (Hard Errors, computed from exact calendar age vs. today)**
+     - Groups all duplicates in `duplicatePersons` (UI Finder panel) and exports a dedicated `Duplicate Person` sheet in the Error Report.
+3. **Intra-Household Parent Name & Age / Family Logic Checks (Hard Errors)**
+   - **Age Reference Date**: Uses exact calendar age relative to the row's valid `submission_date` when available (falling back to today's date) so older files remain stable when re-checked in a later year.
+   - **Extreme Age Check (`အသက် နှင့် မွေးသက္ကရာဇ်`)**: Flags any row with calculated age **`> 110` years** as a Hard Error to catch mistyped birth years (e.g. `၁၉၀၂` vs `၂၀၀၂`).
+   - **Intra-Household Parent Name Spelling Consistency (`မိဘအမည် ကိုက်ညီမှု`)**: Compares each `သား`/`သမီး` row's `fathers_name` / `mothers_name` against the household's male/female `ဦးစီး`/`ဇနီး`/`ခင်ပွန်း` name; flags close spelling typos (matching Myanmar skeleton or Levenshtein `<= 2`, min length `>= 3`) while ignoring completely distinct step-parent names.
+   - **Child & Grandchild Age Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `သား`/`သမီး` who are `>= parentAge` or `< 12` years younger than `ဦးစီး` (or matching `ဇနီး`/`ခင်ပွန်း`), and `မြေး` who are `>= headAge` or `< 24` years younger than `ဦးစီး`.
    - **Parent / Grandparent vs. Head Age Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` who are `<= headAge` or `< 12` years older than `ဦးစီး`, and `အဘိုး`/`အဘွား` who are `<= headAge` or `< 24` years older than `ဦးစီး`.
    - **Underage Head or Spouse (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဦးစီး`, `ဇနီး`, or `ခင်ပွန်း` aged `< 15`.
    - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` or `> 30`.
    - **Young Child with Adult Occupation (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags age `< 6` with any non-dependent occupation (outside `မှီခို`, `မရှိ`, `ကလေး`, `မူကြို`, `ကျောင်းသား`, `ကျောင်းသူ`), and age `< 10` with adult labor/employment (`တောင်သူ`, `တောင်ယာ`, `လယ်ယာ`, `လက်ဖက်`, `ဝန်ထမ်း`, `ယာဉ်မောင်း`, `ကုန်သည်`, `ရောင်းဝယ်`, `ပင်စင်စား`).
-4. **Parent Name Requirement & Blank Optional Occupation Warning**
-   - **At Least One Parent Name Required (Hard Error)**: Every row must contain at least `Father's Name` **or** `Mother's Name`. Having only one of the two passes cleanly with **zero errors and zero warnings**; leaving **both** blank (or `'-'`) triggers a **Hard Error** (`အဖေ / အမေအမည်`) and increments `fileSummary.missingBothParentsCount`.
-   - **Blank `Occupation` (Warning)**: Keeps `Occupation` optional, emitting a non-blocking Warning (`အလုပ်အကိုင် (ဗလာ)`) whenever blank or `'-'` and counting totals in `fileSummary.blankOccupationCount` and `exportErrorReport()`.
-5. **File-Level Location & Prefix Consistency**
+4. **Parent Name Requirement & Non-Blank Occupation (Hard Errors)**
+   - **At Least One Parent Name Required (Hard Error)**: Every row must contain at least `Father's Name` **or** `Mother's Name`. Having only one of the two passes cleanly; leaving **both** blank (or `'-'`) triggers a **Hard Error** (`အဖေ / အမေအမည်`) and increments `fileSummary.missingBothParentsCount`.
+   - **Non-Blank `Occupation` (Hard Error)**: Leaving `Occupation` blank or `'-'` triggers a **Hard Error** (`အလုပ်အကိုင် (ဗလာ)`) and is counted in `fileSummary.blankOccupationCount` and `exportErrorReport()`.
+5. **File-Level Location & Prefix Consistency (Hard Errors)**
    - **Single District & Single Township per File (Hard Error)**: More than 1 unique `district` or `township` triggers a hard error listing conflicting values, counts, and row numbers.
    - **Segment-Level Myanmar Fuzzy Typo Detector**:
      - Splits `ward_village_group` by `,` into `wardSegments`, `groupSegments`, and `villageSegments` (plus `hnPrefixes`), tracking row lists and unique household sets.
      - Normalizes text via `stripLocationSuffix` and `toMyanmarSkeleton` (strips tone marks `း`, `့`, `ံ`, normalizes `ါ→ာ`, `ီ→ိ`, `ူ→ု`, removes spaces/parentheses/hyphens).
      - False-positive guard (`isDistinctLegitimatePair`): skips pairs differing by numbers (e.g. `မိုင်းဘော်(၁)` vs `မိုင်းဘော်(၂)`) or standard locality modifiers (`အထက်`/`အောက်`, `အရှေ့`/`အနောက်`, `တောင်`/`မြောက်`, `ဟောင်း`/`သစ်`, `ကြီး`/`လေး`, `မ`/`ခွဲ`).
-     - Close typos on wards/groups, villages, or `Household No.` prefixes flag a **hard error** on **every affected row** showing household and row counts for both the typo and dominant spelling. Completely distinct second wards/groups emit a **warning**; distinct multi-village group files produce no false-positive warnings.
+     - Close typos on wards/groups, villages, or `Household No.` prefixes flag a **Hard Error** on **every affected row** showing household and row counts for both the typo and dominant spelling. Completely distinct second wards/groups also flag a **Hard Error**; distinct multi-village group files produce no false-positive errors.
+   - **Official Ta'ang Land Gazetteer Check (`src/data/taangGazetteer.js`, Hard Error)**:
+     - Catches **whole-file consistent spelling typos** (even when 100% of rows contain the same typo, e.g. `ဟိုမန် အုပ်စု` → `ဟိုမန်း အုပ်စု`, `ကောင်းခါ ရွာ` → `ကောင်းခါး ရွာ`, `နမ္မတု မြို့နယ်` → `နမ္မတူ မြို့နယ်`, `မန်တုန် ခရိုင်` → `မန်တုံ ခရိုင်`) via explicit typo aliases and tone-insensitive Myanmar skeleton matching against canonical Districts, Townships, Wards, Groups, and Villages.
+     - Zero false positives: legitimate unlisted remote village names that do not collide with any official gazetteer entry pass cleanly.
 6. **File Integrity Summary (`fileSummary`)**
-   - Returns `uniqueHouseholds`, `headCount`, `smartCardPeopleCount`, `duplicateTaangLandIds`, `duplicateTaangLandIdCount`, `duplicateTaangLandIdRowsCount`, `totalPeople`, `maleCount`, `femaleCount`, `blankFathersNameCount`, `blankMothersNameCount`, `missingBothParentsCount`, `blankOccupationCount`, `occupationWarningCount`, `uniqueDistricts`, `uniqueTownships`, `uniqueLocations`, `uniqueGroups`, `uniqueWards`, `uniqueVillages`, `uniqueReligions`, `uniqueNationalities`, `uniqueOccupations`, `missingSequenceNumbers`, and `mergedCellRanges`.
+   - Returns `uniqueHouseholds`, `headCount`, `smartCardPeopleCount`, `duplicateTaangLandIds`, `duplicateTaangLandIdCount`, `duplicateTaangLandIdRowsCount`, `duplicatePreviousIds`, `duplicatePreviousIdCount`, `duplicatePreviousIdRowsCount`, `duplicatePersons`, `duplicatePersonCount`, `duplicatePersonRowsCount`, `totalPeople`, `maleCount`, `femaleCount`, `blankFathersNameCount`, `blankMothersNameCount`, `missingBothParentsCount`, `blankOccupationCount`, `occupationWarningCount`, `formulaErrorCount`, `uniqueDistricts`, `uniqueTownships`, `uniqueLocations`, `uniqueGroups`, `uniqueWards`, `uniqueVillages`, `uniqueReligions`, `uniqueNationalities`, `uniqueOccupations`, `missingSequenceNumbers`, `mergedCellRanges`, and `hiddenSheets`.
 
 ---
 
 ## 7. Verified Output & File Naming Standard
 
-**Strict Zero-Warning Policy**: All validation checks (including age/family logic, sequence gaps, gender-name prefix checks, blank occupations, and all 3 layers of occupation spell-checking) are enforced as **Hard Errors (Red)** — `warnings` is always `[]`. A file is eligible for **Verified Export** only when all checks pass with **0 errors**:
+**Strict Zero-Warning Policy**: All validation checks (including age/family logic, sequence gaps, gender-name prefix checks, blank occupations, Excel formula errors, hidden sheets, and all 3 layers of occupation spell-checking) are enforced as **Hard Errors (Red)** — `warnings` is always `[]`. A file is eligible for **Verified Export** only when all checks pass with **0 errors**:
 1. `errors.length === 0`
 2. `sheetNames.length <= 1` (`!hasMultipleSheets`)
-3. `!hasMergedCells` (`mergedCellRanges.length === 0`)
-4. `headerAnalysis.missingStandardHeaders.length === 0`
+3. `!hasHiddenSheets` (`hiddenSheets.length === 0`)
+4. `!hasMergedCells` (`mergedCellRanges.length === 0`)
+5. `headerAnalysis.missingStandardHeaders.length === 0`
+6. `headerAnalysis.duplicateHeaders.length === 0`
 
 ### Verified File Naming Convention
 ```text
@@ -351,6 +364,13 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 ```
 - Example: `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု - နမ္မတူ မြို့နယ် - မန်တုံ ခရိုင် - 2026-12-14 - Verified.xlsx`
 - **Canonical TPS Headers**: Every recognized header is mapped back to its exact canonical header in `STANDARD_CSV_HEADERS` (e.g., `"House No."` → `"House NO."`, `"Previous Id"` → `"Previous ID No."`) so TPS `CsvUploader.jsx` never drops columns.
-- **Excel Date Handling**: `excelToJson` converts any `Date` instance produced by `cellDates: true` into Myanmar `dd.mm.yyyy` using UTC components (`getUTCDate`, `getUTCMonth() + 1`, `getUTCFullYear`).
-- **Sanitization & Security**: Every exported header and cell strips invisible zero-width and NBSP characters (`[\u200B-\u200D\uFEFF\u00A0]`), collapses repeated spaces, and neutralizes spreadsheet formula injection by prefixing values starting with `=`, `+`, `@`, `\t`, `\r`, or `-` (excluding a lone `'-'`) with `'`.
-- Styled `.xlsx` output uses `Pyidaungsu` font, systematic column widths, alternating household group shading, frozen header row, center-aligned date/gender/ID/house-no columns, and left-aligned text columns.
+- **Complete Export Normalization & Carry-Forward Fill (`createVerifiedWorkbook` via `exceljs`)**:
+  - `household_no`: canonicalizes dash/spaces (`ကောင်းခါး - ၁` → `ကောင်းခါး-၁`) and explicitly fills carried-forward values on non-head rows.
+  - `date_of_birth` & `submission_date`: zero-pads single-digit day/month (`၁၅.၆.၁၉၇၇` → `၁၅.၀၆.၁၉၇၇`).
+  - `previous_id_no`: cleans whitespace/dashes/parens safely via `normalizePreviousIdForExport` (preserving valid English-digit codes like `NTU-127191` / `E/KME-292998`).
+  - `taang_land_id_no`: canonicalizes via `normalizeTaangLandId` when populated.
+  - `occupation`: applies `normalizeOccupation` auto-fixes.
+  - `ward_village_group`, `township`, `district`: applies `normalizeCommaList` to `ward_village_group` and explicitly fills carried-forward values into blank rows.
+- **Excel Date Handling**: `excelToJson` converts any `Date` instance using UTC components with a `+12h` rounding buffer when `getUTCHours() >= 12` to prevent off-by-one timezone shifts, outputting Myanmar `dd.mm.yyyy`.
+- **Sanitization & Security**: Every exported header and cell across Verified `.xlsx`, Error Report `.xlsx`, and UTF-8 BOM `.csv` strips invisible zero-width and NBSP characters (`[\u200B-\u200D\uFEFF\u00A0]`), collapses repeated spaces, and neutralizes spreadsheet formula injection by prefixing values starting with `=`, `+`, `@`, `\t`, `\r`, or `-` (excluding a lone `'-'`) with `'`.
+- Styled `.xlsx` output powered by **`exceljs`** uses `Pyidaungsu` font, systematic column widths, alternating household group shading, true frozen header row (`views: [{ state: 'frozen', ySplit: 1 }]`), center-aligned date/gender/ID/house-no columns, and left-aligned text columns.

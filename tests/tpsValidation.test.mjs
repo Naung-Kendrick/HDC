@@ -1,0 +1,415 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  OFFICIAL_LOCATIONS,
+  STANDARD_CSV_HEADERS,
+  autoCorrectWardVillageGroup,
+  checkDistrictGazetteer,
+  checkGenderNamePrefixWarning,
+  checkLocationSegmentGazetteer,
+  checkTownshipGazetteer,
+  formatDateCellToMyanmar,
+  normalizeHeaderText,
+  normalizeHouseholdNo,
+  normalizePreviousIdForExport,
+  processData,
+  resolveHeaderKey,
+  toMyanmarSkeleton,
+  validateDateOfBirth,
+  validateGender,
+  validateGenderRelationshipConsistency,
+  validateHouseholdNo,
+  validatePreviousId,
+  validateTaangLandId,
+  validateTaangLandIdDobMatch,
+  validateWardVillageGroup,
+} from '../src/utils/tpsValidation.js';
+
+const makeValidRow = (overrides = {}) => {
+  const base = {
+    household_no: 'ကောင်းတပ်-၁',
+    name: 'ဦးအောင်မင်း',
+    date_of_birth: '၁၅.၀၆.၁၉၇၇',
+    gender: 'ကျား',
+    fathers_name: 'ဦးဘ',
+    mothers_name: 'ဒေါ်မြ',
+    household_relationship: 'ဦးစီး',
+    occupation: 'တောင်သူ',
+    previous_id_no: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃',
+    taang_land_id_no: 'No - 010031561977010920',
+    nationality: 'တအာင်း',
+    resident_status: 'တအာင်း',
+    religious: 'ဗုဒ္ဓ',
+    house_no: '၁၂',
+    ward_village_group: 'ကောင်းတပ် ရွာ, ကောင်းတပ် အုပ်စု',
+    township: 'နမ္မတူ မြို့နယ်',
+    district: 'မန်တုံ ခရိုင်',
+    submission_date: '၁၀.၁၀.၂၀၂၅',
+    ...overrides,
+  };
+  return [
+    base.household_no,
+    base.name,
+    base.date_of_birth,
+    base.gender,
+    base.fathers_name,
+    base.mothers_name,
+    base.household_relationship,
+    base.occupation,
+    base.previous_id_no,
+    base.taang_land_id_no,
+    base.nationality,
+    base.resident_status,
+    base.religious,
+    base.house_no,
+    base.ward_village_group,
+    base.township,
+    base.district,
+    base.submission_date,
+  ];
+};
+
+test('Header normalization handles curly apostrophes, NBSP, and aliases', () => {
+  assert.equal(resolveHeaderKey('Father\u2019s Name'), 'fathers_name');
+  assert.equal(resolveHeaderKey('Ta\u2019ang Land ID No.'), 'taang_land_id_no');
+  assert.equal(resolveHeaderKey('House No.'), 'house_no');
+  assert.equal(resolveHeaderKey('House\u00A0NO.'), 'house_no');
+  assert.equal(normalizeHeaderText('  Mother\u2018s   Name '), "mother's name");
+});
+
+test('Core field validators enforce TPS standards strictly', () => {
+  // Household No.
+  assert.equal(validateHouseholdNo('ကောင်းတပ်-၁'), null);
+  assert.equal(validateHouseholdNo('မိုင်းဘော်(၁)-၁'), null);
+  assert.ok(validateHouseholdNo('ကောင်းတပ်-၀'));
+  assert.ok(validateHouseholdNo('ဟိုခိုရပ်ကွက်-၂'));
+
+  // Dates
+  assert.equal(validateDateOfBirth('၁၅.၀၆.၁၉၈၅'), null);
+  assert.ok(validateDateOfBirth('၂၉.၀၂.၂၀၂၃'));
+  assert.ok(validateDateOfBirth('15.06.1985'));
+  assert.equal(formatDateCellToMyanmar(new Date('2025-06-14T17:30:00.000Z')), '၁၅.၀၆.၂၀၂၅');
+
+  // Gender & Compound Relationships
+  assert.equal(validateGender('က'), null);
+  assert.equal(validateGender('ကျား'), null);
+  assert.equal(validateGender('မ'), null);
+  assert.ok(validateGender('M'));
+  assert.ok(validateGenderRelationshipConsistency('ကျား', 'မြေးချွေးမ'));
+  assert.ok(validateGenderRelationshipConsistency('မ', 'ချွေးမ၏ ဖခင်'));
+  assert.ok(validateGenderRelationshipConsistency('ကျား', 'ပ-အိမ်ထောင် ဇနီး'));
+  assert.equal(validateGenderRelationshipConsistency('ကျား', 'ချွေးမ၏ ဖခင်'), null);
+  assert.equal(validateGenderRelationshipConsistency('မ', 'ယောက်ဖ၏ ဇနီး'), null);
+
+  // Male name prefix exceptions
+  assert.equal(checkGenderNamePrefixWarning('မျိုးမင်း', 'ကျား'), null);
+  assert.equal(checkGenderNamePrefixWarning('မွန်အောင်', 'ကျား'), null);
+  assert.equal(checkGenderNamePrefixWarning('မေတ္တာအောင်', 'ကျား'), null);
+  assert.ok(checkGenderNamePrefixWarning('မအေး', 'ကျား'));
+
+  // Ward / Village / Group strict suffix
+  assert.equal(validateWardVillageGroup('ကောင်းတပ် ရွာ, ကောင်းတပ် အုပ်စု'), null);
+  assert.ok(validateWardVillageGroup('ရွာ'));
+  assert.ok(validateWardVillageGroup('ကောင်းခါးရွာသစ်'));
+  assert.equal(
+    autoCorrectWardVillageGroup('ကောင်းခါးကျေးရွာ၊ဆိုက်ခေါင်ကျေးရွာအုပ်စု'),
+    'ကောင်းခါး ရွာ, ဆိုက်ခေါင် အုပ်စု'
+  );
+
+  // Previous ID & export normalizer
+  assert.equal(validatePreviousId('၁၃/နမတ(နိုင်)၀၅၀၉၈၃'), null);
+  assert.equal(validatePreviousId('NTU-127191'), null);
+  assert.equal(validatePreviousId('E/KME-292998'), null);
+  assert.equal(normalizePreviousIdForExport('ntu - 127191'), 'NTU-127191');
+  assert.equal(normalizePreviousIdForExport('၁၃ / နမတ (နိုင်) ၀၅၀၉၈၃'), '၁၃/နမတ(နိုင်)၀၅၀၉၈၃');
+  assert.equal(normalizeHouseholdNo('ကောင်းခါး - ၁'), 'ကောင်းခါး-၁');
+
+  // Ta'ang Land ID + DOB cross-check
+  assert.equal(validateTaangLandId('No - 010031561977010920'), null);
+  assert.ok(validateTaangLandId('No - 01003'));
+  assert.equal(
+    validateTaangLandIdDobMatch('No - 010031561977010920', new Date(1977, 5, 15), '၁၅.၆.၁၉၇၇'),
+    null
+  );
+  assert.equal(
+    validateTaangLandIdDobMatch('No - 01003661993010922', new Date(1993, 5, 6), '၆.၆.၁၉၉၃'),
+    null
+  );
+  assert.ok(
+    validateTaangLandIdDobMatch('No - 010031561977010920', new Date(1978, 5, 15), '၁၅.၆.၁၉၇၈')
+  );
+});
+
+test('processData passes clean household and enforces zero warnings', () => {
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow(),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်အေးမွန်',
+      date_of_birth: '၂၀.၀၈.၁၉၈၀',
+      gender: 'မ',
+      fathers_name: 'ဦးစိန်',
+      mothers_name: '',
+      household_relationship: 'ဇနီး',
+      occupation: 'တောင်သူ',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်ထွန်း',
+      date_of_birth: '၀၅.၀၃.၂၀၀၅',
+      gender: 'ကျား',
+      fathers_name: 'ဦးအောင်မင်း',
+      mothers_name: 'ဒေါ်အေးမွန်',
+      household_relationship: 'သား',
+      occupation: 'ကျောင်းသား',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+
+  const res = processData(raw, { sheetNames: ['Sheet1'], hiddenSheets: [], merges: [] });
+  assert.equal(res.isValid, true);
+  assert.equal(res.errors.length, 0);
+  assert.equal(res.warnings.length, 0);
+  assert.equal(res.validRows.length, 3);
+  assert.equal(res.fileSummary.uniqueHouseholds, 1);
+  assert.equal(res.fileSummary.headCount, 1);
+});
+
+test('processData enforces 11 required headers, duplicate headers, hidden sheets, and merged cells', () => {
+  // Missing religious & nationality headers
+  const reducedHeaders = STANDARD_CSV_HEADERS.filter((h) => h !== 'Religious' && h !== 'Nationality');
+  const reducedRow = makeValidRow().filter(
+    (_, idx) => STANDARD_CSV_HEADERS[idx] !== 'Religious' && STANDARD_CSV_HEADERS[idx] !== 'Nationality'
+  );
+  const missingRes = processData([reducedHeaders, reducedRow]);
+  assert.equal(missingRes.isValid, false);
+  assert.ok(missingRes.headerAnalysis.missingStandardHeaders.includes('religious'));
+  assert.ok(missingRes.headerAnalysis.missingStandardHeaders.includes('nationality'));
+
+  // Duplicate mapped headers
+  const dupHeaders = [...STANDARD_CSV_HEADERS, 'House No.'];
+  const dupRow = [...makeValidRow(), '၁၂'];
+  const dupRes = processData([dupHeaders, dupRow]);
+  assert.equal(dupRes.isValid, false);
+  assert.equal(dupRes.headerAnalysis.duplicateHeaders.length, 1);
+
+  // Hidden sheet rejection
+  const hiddenRes = processData([STANDARD_CSV_HEADERS, makeValidRow()], {
+    sheetNames: ['Sheet1'],
+    hiddenSheets: ['HiddenBackup'],
+    merges: [],
+  });
+  assert.equal(hiddenRes.isValid, false);
+  assert.equal(hiddenRes.hasHiddenSheets, true);
+  assert.deepEqual(hiddenRes.hiddenSheets, ['HiddenBackup']);
+
+  // Merged cells rejection
+  const mergeRes = processData([STANDARD_CSV_HEADERS, makeValidRow()], {
+    sheetNames: ['Sheet1'],
+    hiddenSheets: [],
+    merges: ['A2:A4'],
+  });
+  assert.equal(mergeRes.isValid, false);
+  assert.equal(mergeRes.hasMergedCells, true);
+  assert.deepEqual(mergeRes.mergedCellRanges, ['A2:A4']);
+});
+
+test('processData catches Excel formula errors in data rows and header row', () => {
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({ name: '#REF!', occupation: '#N/A' }),
+  ];
+  const res = processData(raw, { sheetNames: ['Sheet1'] });
+  assert.equal(res.isValid, false);
+  assert.equal(res.formulaErrorCount, 2);
+  const rowErr = res.errors.find((e) => e.rowNumber === 2);
+  assert.ok(rowErr);
+  const formulaIssues = rowErr.spellingIssues.filter(
+    (s) => s.field === 'Excel ဖော်မြူလာ အမှား (Formula Error)'
+  );
+  assert.equal(formulaIssues.length, 2);
+});
+
+test('processData enforces household head rules, parent name spelling check, child age gap, and duplicate IDs', () => {
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးခင်ဗဟာဒူး',
+      date_of_birth: '၁၅.၀၆.၁၉၈၀',
+      taang_land_id_no: 'No - 010031561980010920',
+    }),
+    // Typo in father's name (ဦးခင်းဗဟာဒူး vs ဦးခင်ဗဟာဒူး) + age gap < 12 (born 1975 > head 1980)
+    makeValidRow({
+      household_no: '',
+      name: 'မောင်ကျော်',
+      date_of_birth: '၁၀.၀၅.၁၉၇၅',
+      gender: 'ကျား',
+      fathers_name: 'ဦးခင်းဗဟာဒူး',
+      mothers_name: 'ဒေါ်မြ',
+      household_relationship: 'သား',
+      occupation: 'တောင်သူ',
+      previous_id_no: '',
+      taang_land_id_no: 'No - 010031561980010920', // duplicate Ta'ang Land ID!
+    }),
+    // New head missing Household No. + both parents blank
+    makeValidRow({
+      household_no: '',
+      name: 'ဦးစိုး',
+      date_of_birth: '၀၁.၀၁.၁၉၇၀',
+      fathers_name: '',
+      mothers_name: '',
+      household_relationship: 'ဦးစီး',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+
+  const res = processData(raw, { sheetNames: ['Sheet1'] });
+  assert.equal(res.isValid, false);
+  assert.equal(res.duplicateTaangLandIds.length, 1);
+
+  const row3 = res.errors.find((e) => e.rowNumber === 3);
+  assert.ok(row3.spellingIssues.some((s) => s.field === 'မိဘအမည် ကိုက်ညီမှု'));
+  assert.ok(row3.spellingIssues.some((s) => s.field === 'အသက် နှင့် တော်စပ်ပုံ'));
+  assert.ok(
+    row3.spellingIssues.some((s) => s.field === "တအာင်းပြည်မြေအမှတ် ထပ်နေမှု (Duplicate Ta'ang Land ID)")
+  );
+
+  const row4 = res.errors.find((e) => e.rowNumber === 4);
+  assert.ok(row4.spellingIssues.some((s) => s.field === 'အိမ်ထောင်စုနံပါတ်'));
+  assert.ok(row4.spellingIssues.some((s) => s.field === 'အဖေ / အမေအမည်'));
+});
+
+test('Extreme age (> 110 years) is caught as Hard Error while normal elder age passes', () => {
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      date_of_birth: '၁၅.၀၆.၁၉၀၂', // 123 years old in 2025 -> extreme age error
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၂',
+      name: 'ဦးဘစိန်',
+      date_of_birth: '၁၅.၀၆.၁၉၄၀', // 85 years old -> valid
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const res = processData(raw, { sheetNames: ['Sheet1'] });
+  assert.equal(res.isValid, false);
+  const row2 = res.errors.find((e) => e.rowNumber === 2);
+  assert.ok(row2);
+  assert.ok(row2.spellingIssues.some((s) => s.field === 'အသက် နှင့် မွေးသက္ကရာဇ်'));
+  assert.equal(res.errors.find((e) => e.rowNumber === 3), undefined);
+});
+
+test('Official Taang Gazetteer catches whole-file location typos with zero false positives on unlisted villages', () => {
+  // Verify no two distinct canonical entries in the same gazetteer category collide on skeleton
+  for (const [cat, list] of Object.entries(OFFICIAL_LOCATIONS)) {
+    const seen = new Map();
+    for (const base of list) {
+      const skel = toMyanmarSkeleton(base);
+      assert.equal(
+        seen.has(skel),
+        false,
+        `Gazetteer self-collision in ${cat}: "${base}" vs "${seen.get(skel)}"`
+      );
+      seen.set(skel, base);
+    }
+  }
+
+  // Whole-file consistent typos (100% of rows misspelled)
+  assert.ok(checkDistrictGazetteer('မန်တုန် ခရိုင်'));
+  assert.ok(checkTownshipGazetteer('နမ္မတု မြို့နယ်'));
+  assert.ok(checkLocationSegmentGazetteer('ဟိုမန် အုပ်စု', 'group'));
+  assert.ok(checkLocationSegmentGazetteer('ကောင်းခါ ရွာ', 'village'));
+
+  // Exact official names & unlisted remote villages pass cleanly
+  assert.equal(checkDistrictGazetteer('မန်တုံ ခရိုင်'), null);
+  assert.equal(checkTownshipGazetteer('နမ္မတူ မြို့နယ်'), null);
+  assert.equal(checkLocationSegmentGazetteer('ဟိုမန်း အုပ်စု', 'group'), null);
+  assert.equal(checkLocationSegmentGazetteer('ပန်ခမ်း ရွာ', 'village'), null);
+  assert.equal(checkLocationSegmentGazetteer('မိုင်းဘော်(၁) ရပ်ကွက်', 'ward'), null);
+  assert.equal(checkLocationSegmentGazetteer('မိုင်းဘော်(၂) ရပ်ကွက်', 'ward'), null);
+
+  // End-to-end processData whole-file consistent typo rejection
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      ward_village_group: 'ကောင်းခါ ရွာ, ဟိုမန် အုပ်စု',
+      township: 'နမ္မတု မြို့နယ်',
+      district: 'မန်တုန် ခရိုင်',
+    }),
+  ];
+  const res = processData(raw, { sheetNames: ['Sheet1'] });
+  assert.equal(res.isValid, false);
+  const row2 = res.errors.find((e) => e.rowNumber === 2);
+  assert.ok(row2.spellingIssues.some((s) => s.field === 'ခရိုင်' && s.issue.includes('မန်တုံ ခရိုင်')));
+  assert.ok(row2.spellingIssues.some((s) => s.field === 'မြို့နယ်' && s.issue.includes('နမ္မတူ မြို့နယ်')));
+  assert.ok(row2.spellingIssues.some((s) => s.field === 'ရပ်ကွက်/ရွာ/အုပ်စု' && s.issue.includes('ဟိုမန်း အုပ်စု')));
+  assert.ok(row2.spellingIssues.some((s) => s.field === 'ရပ်ကွက်/ရွာ/အုပ်စု' && s.issue.includes('ကောင်းခါး ရွာ')));
+});
+
+test('processData produces grouped duplicatePreviousIds and duplicatePersons (including Mother fallback)', () => {
+  const raw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးအောင်မင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၇၇',
+      fathers_name: 'ဦးဘ',
+      mothers_name: 'ဒေါ်မြ',
+      previous_id_no: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၂',
+      name: 'ဦးအောင်မင်း',
+      date_of_birth: '၁၅.၀၆.၁၉၇၇',
+      fathers_name: 'ဦးဘ',
+      mothers_name: 'ဒေါ်မြ',
+      previous_id_no: '၁၃/နမတ(နိုင်)၀၅၀၉၈၃',
+      taang_land_id_no: '',
+    }),
+    // Mother's Name fallback duplicate (father blank on Row 5)
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၃',
+      name: 'ဒေါ်စုစု',
+      date_of_birth: '၁၀.၀၅.၁၉၈၅',
+      gender: 'မ',
+      fathers_name: 'ဦးထွန်း',
+      mothers_name: 'ဒေါ်လှ',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၄',
+      name: 'ဒေါ်စုစု',
+      date_of_birth: '၁၀.၀၅.၁၉၈၅',
+      gender: 'မ',
+      fathers_name: '',
+      mothers_name: 'ဒေါ်လှ',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+
+  const res = processData(raw, { sheetNames: ['Sheet1'] });
+  assert.equal(res.isValid, false);
+  assert.equal(res.duplicatePreviousIds.length, 1);
+  assert.equal(res.duplicatePreviousIds[0].count, 2);
+  assert.equal(res.fileSummary.duplicatePreviousIdCount, 1);
+  assert.equal(res.fileSummary.duplicatePreviousIdRowsCount, 2);
+
+  assert.equal(res.duplicatePersons.length, 2);
+  assert.equal(res.fileSummary.duplicatePersonCount, 2);
+  assert.equal(res.fileSummary.duplicatePersonRowsCount, 4);
+  assert.ok(res.duplicatePersons.some((g) => g.matchType === 'father' && g.name === 'ဦးအောင်မင်း'));
+  assert.ok(res.duplicatePersons.some((g) => g.matchType === 'mother' && g.name === 'ဒေါ်စုစု'));
+});
