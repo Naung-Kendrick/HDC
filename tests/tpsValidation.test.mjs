@@ -322,17 +322,17 @@ test('Extreme age (> 110 years) is caught as Hard Error while normal elder age p
 });
 
 test('Official Taang Gazetteer catches whole-file location typos with zero false positives on unlisted villages', () => {
-  // Verify no two distinct canonical entries in the same gazetteer category collide on skeleton
+  // Verify no duplicate exact entries and every canonical gazetteer entry passes cleanly without self-collision
+  const suffixByCat = { ward: 'ရပ်ကွက်', group: 'အုပ်စု', village: 'ရွာ' };
   for (const [cat, list] of Object.entries(OFFICIAL_LOCATIONS)) {
-    const seen = new Map();
+    const unique = new Set(list);
+    assert.equal(unique.size, list.length, `Duplicate entry in OFFICIAL_LOCATIONS.${cat}`);
     for (const base of list) {
-      const skel = toMyanmarSkeleton(base);
       assert.equal(
-        seen.has(skel),
-        false,
-        `Gazetteer self-collision in ${cat}: "${base}" vs "${seen.get(skel)}"`
+        checkLocationSegmentGazetteer(`${base} ${suffixByCat[cat]}`, cat),
+        null,
+        `Canonical entry failed gazetteer check in ${cat}: "${base}"`
       );
-      seen.set(skel, base);
     }
   }
 
@@ -341,11 +341,16 @@ test('Official Taang Gazetteer catches whole-file location typos with zero false
   assert.ok(checkTownshipGazetteer('နမ္မတု မြို့နယ်'));
   assert.ok(checkLocationSegmentGazetteer('ဟိုမန် အုပ်စု', 'group'));
   assert.ok(checkLocationSegmentGazetteer('ကောင်းခါ ရွာ', 'village'));
+  assert.ok(checkLocationSegmentGazetteer('မန်ကောင့် အုပ်စု', 'group'));
 
-  // Exact official names & unlisted remote villages pass cleanly
+  // Exact official names (including distinct tone-pair groups မန်ကောင် & မန်ကောင်း) & unlisted remote villages pass cleanly
   assert.equal(checkDistrictGazetteer('မန်တုံ ခရိုင်'), null);
   assert.equal(checkTownshipGazetteer('နမ္မတူ မြို့နယ်'), null);
   assert.equal(checkLocationSegmentGazetteer('ဟိုမန်း အုပ်စု', 'group'), null);
+  assert.equal(checkLocationSegmentGazetteer('မန်ကောင် အုပ်စု', 'group'), null);
+  assert.equal(checkLocationSegmentGazetteer('မန်ကောင်း အုပ်စု', 'group'), null);
+  assert.equal(checkLocationSegmentGazetteer('မန်ကောင် ရွာ', 'village'), null);
+  assert.equal(checkLocationSegmentGazetteer('မန်ကောင်း ရွာ', 'village'), null);
   assert.equal(checkLocationSegmentGazetteer('ပန်ခမ်း ရွာ', 'village'), null);
   assert.equal(checkLocationSegmentGazetteer('မိုင်းဘော်(၁) ရပ်ကွက်', 'ward'), null);
   assert.equal(checkLocationSegmentGazetteer('မိုင်းဘော်(၂) ရပ်ကွက်', 'ward'), null);

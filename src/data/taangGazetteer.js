@@ -125,6 +125,7 @@ export const OFFICIAL_LOCATIONS = {
     'မန်လီ',
     'မန်မိုင်',
     'မန်ပိန်း',
+    'မန်ကောင်',
     'မန်ကောင်း',
     'ကုန်းဆာ',
     'အေးချမ်းသာယာ',
@@ -146,6 +147,7 @@ export const OFFICIAL_LOCATIONS = {
     'မန်လီ',
     'မန်မိုင်',
     'မန်ပိန်း',
+    'မန်ကောင်',
     'မန်ကောင်း',
     'ကုန်းဆာ',
     'ပန်လုံ',
@@ -277,12 +279,17 @@ export const checkLocationSegmentGazetteer = (segment, segType) => {
 
   // 2. Tone/vowel-length skeleton match against official gazetteer entries of the same type
   const baseSkel = toMyanmarSkeleton(base);
-  const candidates = skelMap.get(baseSkel) || [];
-  for (const canonicalBase of candidates) {
-    if (canonicalBase === base) return null;
-    if (isDistinctLegitimatePair(base, canonicalBase)) continue;
-    const suggested = `${canonicalBase} ${suffix}`;
+  const candidates = (skelMap.get(baseSkel) || []).filter(
+    (canonicalBase) => canonicalBase !== base && !isDistinctLegitimatePair(base, canonicalBase)
+  );
+  if (candidates.length === 1) {
+    const suggested = `${candidates[0]} ${suffix}`;
     return `တည်နေရာအမည် "${cleanedSeg}" သည် စံတည်နေရာစာရင်း (Gazetteer) နှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — "${suggested}" ကို ဆိုလိုပါသလား? (Possible whole-file location typo "${cleanedSeg}"; official gazetteer spelling is "${suggested}")`;
+  }
+  if (candidates.length > 1) {
+    const suggestedMm = candidates.map((c) => `"${c} ${suffix}"`).join(' သို့မဟုတ် ');
+    const suggestedEn = candidates.map((c) => `"${c} ${suffix}"`).join(' or ');
+    return `တည်နေရာအမည် "${cleanedSeg}" သည် စံတည်နေရာစာရင်း (Gazetteer) နှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — ${suggestedMm} ကို ဆိုလိုပါသလား? (Possible whole-file location typo "${cleanedSeg}"; official gazetteer spellings are ${suggestedEn})`;
   }
 
   return null;
