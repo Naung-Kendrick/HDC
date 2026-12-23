@@ -219,6 +219,7 @@ export const processData = (rawData, meta = {}) => {
   let missingBothParentsCount = 0;
   let blankOccupationCount = 0;
   let formulaErrorCount = 0;
+  const elderlyReviewList = [];
 
   // Map any formula errors extracted directly from exceljs cell objects
   const metaFormulaErrorMap = new Map();
@@ -615,14 +616,22 @@ export const processData = (rawData, meta = {}) => {
       const age = rowItem.ageYears;
       const ageMm = arabicToMyanmarDigits(age);
 
-      // Extreme Age Check (> 110 years old — catches mistyped birth years like 1902 vs 2002)
-      if (age > 110) {
+      // Extreme Age Check (> 120 years old -> Hard Error; 111-120 years -> Non-blocking Review Notice)
+      if (age > 120) {
         spellingIssues.push({
           field: 'အသက် နှင့် မွေးသက္ကရာဇ်',
           value: `${parsedRow.date_of_birth} (${ageMm} နှစ်)`,
-          issue: `အသက် (${ageMm} နှစ်) သည် ၁၁၀ နှစ်ထက် ကျော်လွန်နေပါသည် — မွေးသက္ကရာဇ်ခုနှစ် "${parsedRow.date_of_birth}" ကို မှားရိုက်မိခြင်း ရှိ/မရှိ (ဥပမာ ၁၉၀၂ ↔ ၂၀၀၂) ပြန်လည်စစ်ဆေးပါ (Extreme age ${age} years exceeds 110; verify birth year in "${parsedRow.date_of_birth}")`,
+          issue: `အသက် (${ageMm} နှစ်) သည် ၁၂၀ နှစ်ထက် ကျော်လွန်နေပါသည် — မွေးသက္ကရာဇ်ခုနှစ် "${parsedRow.date_of_birth}" ကို မှားရိုက်မိခြင်း ရှိ/မရှိ (ဥပမာ ၁၉၀၂ ↔ ၂၀၀၂) ပြန်လည်စစ်ဆေးပါ (Extreme age ${age} years exceeds 120; verify birth year in "${parsedRow.date_of_birth}")`,
         });
         hasCriticalError = true;
+      } else if (age > 110) {
+        elderlyReviewList.push({
+          rowNumber: rowNum,
+          householdNo: parsedRow.household_no || '(ဗလာ)',
+          name: parsedRow.name || '(မဖြည့်ထား)',
+          dob: parsedRow.date_of_birth,
+          age,
+        });
       }
 
       if (age < 15 && (rawRel === 'ဦးစီး' || rawRel === 'ဇနီး' || rawRel === 'ခင်ပွန်း')) {
@@ -639,6 +648,13 @@ export const processData = (rawData, meta = {}) => {
           field: 'အသက် နှင့် အလုပ်အကိုင်',
           value: `${occClean} (${ageMm} နှစ်)`,
           issue: `အလုပ်အကိုင် "${occClean}" ဖြစ်သော်လည်း အသက် ${ageMm} နှစ် (၄ နှစ်အောက်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ် သို့မဟုတ် အလုပ်အကိုင်ကို ပြန်လည်စစ်ဆေးပါ (Child under 4 years old listed as student: ${age} years old)`,
+        });
+        hasCriticalError = true;
+      } else if ((occClean === 'ကျောင်းသား' || occClean === 'ကျောင်းသူ') && age > 80) {
+        spellingIssues.push({
+          field: 'အသက် နှင့် အလုပ်အကိုင်',
+          value: `${occClean} (${ageMm} နှစ်)`,
+          issue: `အလုပ်အကိုင် "${occClean}" ဖြစ်သော်လည်း အသက် ${ageMm} နှစ် (၈၀ နှစ်အထက်) ဖြစ်နေပါသည် — မွေးသက္ကရာဇ်ခုနှစ် "${parsedRow.date_of_birth}" ကို မှားရိုက်မိခြင်း ရှိ/မရှိ (ဥပမာ ၁၉၁၂ ↔ ၂၀၁၂) ပြန်လည်စစ်ဆေးပါ (Student age ${age} exceeds 80; verify birth year in "${parsedRow.date_of_birth}")`,
         });
         hasCriticalError = true;
       }
@@ -1688,6 +1704,7 @@ export const processData = (rawData, meta = {}) => {
     blankOccupationCount,
     occupationWarningCount,
     formulaErrorCount,
+    elderlyReviewList,
     uniqueDistricts: mapToSortedCounts(
       new Map(Array.from(districtRowsMap.entries()).map(([k, v]) => [k, v.length]))
     ),

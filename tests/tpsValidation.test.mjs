@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DICTS,
   OFFICIAL_LOCATIONS,
   STANDARD_CSV_HEADERS,
   autoCorrectWardVillageGroup,
@@ -19,6 +20,7 @@ import {
   validateGender,
   validateGenderRelationshipConsistency,
   validateHouseholdNo,
+  validateMyanmarText,
   validatePreviousId,
   validateTaangLandId,
   validateTaangLandIdDobMatch,
@@ -90,7 +92,9 @@ test('Core field validators enforce TPS standards strictly', () => {
   assert.ok(validateDateOfBirth('15.06.1985'));
   assert.equal(formatDateCellToMyanmar(new Date('2025-06-14T17:30:00.000Z')), '၁၅.၀၆.၂၀၂၅');
 
-  // Gender & Compound Relationships
+  // Gender & Compound Relationships (including extended indirect in-law relationships)
+  assert.equal(DICTS.relationships.length, 285);
+  assert.equal(new Set(DICTS.relationships).size, 285);
   assert.equal(validateGender('က'), null);
   assert.equal(validateGender('ကျား'), null);
   assert.equal(validateGender('မ'), null);
@@ -100,6 +104,33 @@ test('Core field validators enforce TPS standards strictly', () => {
   assert.ok(validateGenderRelationshipConsistency('ကျား', 'ပ-အိမ်ထောင် ဇနီး'));
   assert.equal(validateGenderRelationshipConsistency('ကျား', 'ချွေးမ၏ ဖခင်'), null);
   assert.equal(validateGenderRelationshipConsistency('မ', 'ယောက်ဖ၏ ဇနီး'), null);
+
+  const extendedMaleRels = [
+    'ယောင်းမမောင်', 'ယောင်းမအစ်ကို', 'ယောင်းမဖခင်', 'ယောင်းမတူ',
+    'မရီးမောင်', 'မရီးအစ်ကို', 'မရီးဖခင်', 'မရီးတူ',
+    'ခယ်မခင်ပွန်း', 'မယားညီအစ်ကို', 'ခယ်မသား',
+    'ခဲအိုညီ', 'ခဲအိုအစ်ကို', 'ခဲအိုဖခင်',
+    'ယောက်ဖညီ', 'ယောက်ဖအစ်ကို', 'ယောက်ဖဖခင်',
+    'မတ်သား',
+  ];
+  const extendedFemaleRels = [
+    'ယောင်းမအစ်မ', 'ယောင်းမညီမ', 'ယောင်းမမိခင်', 'ယောင်းမတူမ',
+    'မရီးအစ်မ', 'မရီးညီမ', 'မရီးမိခင်', 'မရီးတူမ',
+    'ခယ်မသမီး',
+    'ခဲအိုအစ်မ', 'ခဲအိုညီမ', 'ခဲအိုမိခင်',
+    'ယောက်ဖဇနီး', 'ယောက်ဖအစ်မ', 'ယောက်ဖညီမ', 'ယောက်ဖမိခင်',
+    'မတ်ဇနီး', 'လင်ညီအစ်မ', 'မတ်သမီး',
+  ];
+  for (const rel of extendedMaleRels) {
+    assert.equal(validateMyanmarText(rel, 'household_relationship'), null, `Expected "${rel}" to be allowed`);
+    assert.equal(validateGenderRelationshipConsistency('ကျား', rel), null, `Expected male valid for "${rel}"`);
+    assert.ok(validateGenderRelationshipConsistency('မ', rel), `Expected female rejected for "${rel}"`);
+  }
+  for (const rel of extendedFemaleRels) {
+    assert.equal(validateMyanmarText(rel, 'household_relationship'), null, `Expected "${rel}" to be allowed`);
+    assert.equal(validateGenderRelationshipConsistency('မ', rel), null, `Expected female valid for "${rel}"`);
+    assert.ok(validateGenderRelationshipConsistency('ကျား', rel), `Expected male rejected for "${rel}"`);
+  }
 
   // Male name prefix exceptions
   assert.equal(checkGenderNamePrefixWarning('မျိုးမင်း', 'ကျား'), null);
@@ -297,28 +328,104 @@ test('processData enforces household head rules, parent name spelling check, chi
   assert.ok(row4.spellingIssues.some((s) => s.field === 'အဖေ / အမေအမည်'));
 });
 
-test('Extreme age (> 110 years) is caught as Hard Error while normal elder age passes', () => {
+test('Extreme age (> 120 years) and elderly student (> 80) fail as Hard Error while elders 111–120 pass with review notice', () => {
   const raw = [
     STANDARD_CSV_HEADERS,
     makeValidRow({
       household_no: 'ကောင်းတပ်-၁',
-      date_of_birth: '၁၅.၀၆.၁၉၀၂', // 123 years old in 2025 -> extreme age error
+      date_of_birth: '၁၅.၀၆.၁၉၀၂', // > 120 years old -> extreme age Hard Error
+      submission_date: '၀၁.၀၆.၂၀၂၆',
       taang_land_id_no: '',
     }),
     makeValidRow({
       household_no: 'ကောင်းတပ်-၂',
       name: 'ဦးဘစိန်',
-      date_of_birth: '၁၅.၀၆.၁၉၄၀', // 85 years old -> valid
+      date_of_birth: '၁၅.၀၆.၁၉၁၃', // 112 years old -> passes with non-blocking elderlyReviewList notice
+      submission_date: '၀၁.၀၆.၂၀၂၆',
+      occupation: 'မှီခို',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၃',
+      name: 'ဒေါ်မြ',
+      gender: 'မ',
+      date_of_birth: '၀၁.၀၆.၁၉၀၆', // 120 years old -> passes with non-blocking elderlyReviewList notice
+      submission_date: '၀၁.၀၆.၂၀၂၆',
+      occupation: 'မှီခို',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၄',
+      name: 'မောင်လေး',
+      date_of_birth: '၁၅.၀၆.၁၉၁၂', // 113 years old listed as ကျောင်းသား (typo for 2012) -> Hard Error
+      submission_date: '၀၁.၀၆.၂၀၂၆',
+      occupation: 'ကျောင်းသား',
       previous_id_no: '',
       taang_land_id_no: '',
     }),
   ];
   const res = processData(raw, { sheetNames: ['Sheet1'] });
   assert.equal(res.isValid, false);
+  assert.equal(res.warnings.length, 0);
   const row2 = res.errors.find((e) => e.rowNumber === 2);
   assert.ok(row2);
   assert.ok(row2.spellingIssues.some((s) => s.field === 'အသက် နှင့် မွေးသက္ကရာဇ်'));
   assert.equal(res.errors.find((e) => e.rowNumber === 3), undefined);
+  assert.equal(res.errors.find((e) => e.rowNumber === 4), undefined);
+  const row5 = res.errors.find((e) => e.rowNumber === 5);
+  assert.ok(row5);
+  assert.ok(row5.spellingIssues.some((s) => s.field === 'အသက် နှင့် အလုပ်အကိုင်'));
+  assert.ok(res.fileSummary.elderlyReviewList.some((x) => x.rowNumber === 3 && x.age === 112));
+  assert.ok(res.fileSummary.elderlyReviewList.some((x) => x.rowNumber === 4 && x.age === 120));
+
+  // Biological son as ဦးစီး with elderly parents (including 115-yr-old father) passes end-to-end
+  const sonHeadRaw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးကျော်',
+      date_of_birth: '၁၅.၀၆.၁၉၈၈', // 37 yrs son as Head
+      fathers_name: 'ဦးဘကြီး',
+      mothers_name: 'ဒေါ်အေး',
+      household_relationship: 'ဦးစီး',
+      submission_date: '၀၁.၀၆.၂၀၂၆',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဦးဘကြီး',
+      date_of_birth: '၁၅.၀၆.၁၉၁၁', // 114 yrs elderly biological father
+      gender: 'ကျား',
+      fathers_name: 'ဦးစံ',
+      mothers_name: 'ဒေါ်တင်',
+      household_relationship: 'ဖခင်',
+      occupation: 'မှီခို',
+      submission_date: '၀၁.၀၆.၂၀၂၆',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်အေး',
+      date_of_birth: '၁၅.၀၆.၁၉၄၅', // 80 yrs elderly biological mother
+      gender: 'မ',
+      fathers_name: 'ဦးမောင်',
+      mothers_name: 'ဒေါ်လှ',
+      household_relationship: 'မိခင်',
+      occupation: 'မှီခို',
+      submission_date: '၀၁.၀၆.၂၀၂၆',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const sonHeadRes = processData(sonHeadRaw, { sheetNames: ['Sheet1'] });
+  assert.equal(sonHeadRes.isValid, true, JSON.stringify(sonHeadRes.errors));
+  assert.equal(sonHeadRes.warnings.length, 0);
+  assert.equal(sonHeadRes.fileSummary.elderlyReviewList.length, 1);
+  assert.equal(sonHeadRes.fileSummary.elderlyReviewList[0].rowNumber, 3);
 });
 
 test('Official Taang Gazetteer catches whole-file location typos with zero false positives on unlisted villages', () => {

@@ -39,7 +39,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 | 4 | `Gender` | `gender` | ကျား/မ | **Yes** | Strict dictionary (`"က"` / `"ကျား"` / `"မ"` only) | `က` / `ကျား` / `မ` |
 | 5 | `Father's Name` | `fathers_name` | အဖေရဲ့အမည် | **Conditional (≥1 Parent)** | Myanmar Unicode only | `ဦးဘ` |
 | 6 | `Mother's Name` | `mothers_name` | အမေရဲ့အမည် | **Conditional (≥1 Parent)** | Myanmar Unicode only | `ဒေါ်မြ` |
-| 7 | `Household Relationship` | `household_relationship` | တော်စပ်ပုံ | **Yes** | Strict Myanmar dictionary (234 allowed) | `ဦးစီး` / `ဇနီး` / `သား` |
+| 7 | `Household Relationship` | `household_relationship` | တော်စပ်ပုံ | **Yes** | Strict Myanmar dictionary (285 allowed) | `ဦးစီး` / `ဇနီး` / `သား` |
 | 8 | `Occupation` | `occupation` | အလုပ်အကိုင် | **Yes** | Myanmar Unicode **or** English allowed (blank is Hard Error) | `တောင်သူ` / `လက်ဖက်` / `NGO` |
 | 9 | `Previous ID No.` | `previous_id_no` | ယခင်အမှတ်စဉ် | Conditional | Myanmar NRC or Regional/Legacy Code | `၁၃/နမတ(နိုင်)၀၅၀၉၈၃` / `E/KME-292998` |
 | 10 | `Ta'ang Land ID No.` | `taang_land_id_no` | တအာင်းပြည်မြေအမှတ် | Conditional | `"No - "` + `15–19` English digits only | `No - 01001412000123456` |
@@ -133,7 +133,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 - Invisible zero-width characters (`[\u200B-\u200D\uFEFF]`) and outer whitespace are stripped before comparison.
 - **Any other value** (such as `"ယောက်ျား"`, `"မိန်းမ"`, `"ကျား/မ"`, `"M"`, `"F"`, `"Male"`, `"Female"`, etc.) is **strictly rejected** (`hasCriticalError = true`).
 - **Full Gender vs. Relationship Consistency (Hard Error)**:
-  - Evaluates **every** gendered relationship across all 234 entries in `DICTS.relationships` (including compounds, marriage-order prefixes, possessives `"၏"`, cousin modifiers, and half-sibling terms such as `မြေးချွေးမ`, `ပ-အိမ်ထောင် ဇနီး`, `ချွေးမ၏ ဖခင်`, `ယောက်ဖ၏ ဇနီး`, `မအေတူဖအေကွဲ အစ်ကို`).
+  - Evaluates **every** gendered relationship across all 285 entries in `DICTS.relationships` (including compounds, marriage-order prefixes, possessives `"၏"`, cousin modifiers, and half-sibling terms such as `မြေးချွေးမ`, `ပ-အိမ်ထောင် ဇနီး`, `ချွေးမ၏ ဖခင်`, `ယောက်ဖ၏ ဇနီး`, `ယောင်းမမောင်`, `မရီးတူမ`, `ခယ်မခင်ပွန်း`, `မတ်ဇနီး`, `မအေတူဖအေကွဲ အစ်ကို`).
   - Male-only roles cannot have `gender === 'မ'`; female-only roles cannot have `gender === 'က'` or `'ကျား'`.
 - **Gender vs. Name Prefix Consistency (Hard Error)**:
   - Flags as a Hard Error when names starting with `ဦး`, `မောင်`, `ကို`, `မိုင်း`, `စိုင်း`, `ခွန်`, or `ဆလိုင်း` have `gender === 'မ'`.
@@ -261,13 +261,13 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 
 ---
 
-## 6. `Household Relationship` Dictionary Rules (234 Allowed Values)
+## 6. `Household Relationship` Dictionary Rules (285 Allowed Values)
 
 - **Required** on every row (`household_relationship`).
-- Must exactly match one of the **234** allowed values below.
+- Must exactly match one of the **285** allowed values below.
 - Colloquial variants or typos (such as `အိမ်ထောင်ဦးစီး`, `အဖေ`, `အမေ`, `အကို`, `မမ`, `ဖိုးဖိုး`, `ဖွားဖွား`, `သားကြီး`, `ဆွေမျိုး`, `ဧည့်သည်`, or missing spaces) are rejected with `"Did you mean ...?"` suggestions pointing to the nearest standard term.
 
-### Complete Allowed `DICTS.relationships` List (234 Entries)
+### Complete Allowed `DICTS.relationships` List (285 Entries)
 
 #### ၁။ အခြေခံ မိသားစုနှင့် မျိုးဆက် (Core Family & Descendants)
 `ဦးစီး`, `ဇနီး`, `ခင်ပွန်း`, `သား`, `သမီး`, `မြေး`, `မြစ်`, `ဖခင်`, `မိခင်`, `အဘိုး`, `အဘွား`, `အစ်ကို`, `အစ်မ`, `ညီ`, `မောင်`, `ညီမ`
@@ -296,7 +296,12 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 - **ချွေးမဘက်မှ**: `ချွေးမ၏ အစ်ကို`, `ချွေးမ၏ မောင်`, `ချွေးမ၏ အစ်မ`, `ချွေးမ၏ ညီမ`, `ချွေးမ၏ ဖခင်`, `ချွေးမ၏ မိခင်`, `ချွေးမ၏ တူ`, `ချွေးမ၏ တူမ`, `ချွေးမ၏ ဦးလေး`, `ချွေးမ၏ အဒေါ်`
 - **သားမက်ဘက်မှ**: `သားမက်၏ အစ်ကို`, `သားမက်၏ ညီ`, `သားမက်၏ အစ်မ`, `သားမက်၏ ညီမ`, `သားမက်၏ ဖခင်`, `သားမက်၏ မိခင်`, `သားမက်၏ တူ`, `သားမက်၏ တူမ`, `သားမက်၏ ဦးလေး`, `သားမက်၏ အဒေါ်`
 - **ဇနီး / ခင်ပွန်းဘက်မှ**: `ယောက်ဖ၏ ဇနီး`, `မရီး၏ ခင်ပွန်း`, `ခယ်မ၏ ခင်ပွန်း`, `မတ်၏ ဇနီး`, `ယောင်းမ၏ ခင်ပွန်း`, `ဇနီး၏ တူ`, `ဇနီး၏ တူမ`, `ခင်ပွန်း၏ တူ`, `ခင်ပွန်း၏ တူမ`, `ဇနီး၏ ဦးလေး`, `ဇနီး၏ အဒေါ်`, `ခင်ပွန်း၏ ဦးလေး`, `ခင်ပွန်း၏ အဒေါ်`, `ဇနီး၏ အဘိုး`, `ဇနီး၏ အဘွား`, `ခင်ပွန်း၏ အဘိုး`, `ခင်ပွန်း၏ အဘွား`
-- **မရီး / ခဲအို / ယောင်းမဘက်မှ**: `မရီး၏ မောင်`, `မရီး၏ အစ်ကို`, `မရီး၏ ညီမ`, `မရီး၏ အစ်မ`, `မရီး၏ ဖခင်`, `မရီး၏ မိခင်`, `ခဲအို၏ ညီ`, `ခဲအို၏ အစ်ကို`, `ခဲအို၏ ညီမ`, `ခဲအို၏ အစ်မ`, `ခဲအို၏ ဖခင်`, `ခဲအို၏ မိခင်`, `ယောင်းမ၏ အစ်ကို`, `ယောင်းမ၏ မောင်`, `ယောင်းမ၏ ညီမ`, `ယောင်းမ၏ အစ်မ`
+- **ယောင်းမဘက်မှ**: `ယောင်းမမောင်`, `ယောင်းမအစ်ကို`, `ယောင်းမအစ်မ`, `ယောင်းမညီမ`, `ယောင်းမဖခင်`, `ယောင်းမမိခင်`, `ယောင်းမတူ`, `ယောင်းမတူမ`, `ယောင်းမ၏ အစ်ကို`, `ယောင်းမ၏ မောင်`, `ယောင်းမ၏ ညီမ`, `ယောင်းမ၏ အစ်မ`, `ယောင်းမ၏ ဖခင်`, `ယောင်းမ၏ မိခင်`, `ယောင်းမ၏ တူ`, `ယောင်းမ၏ တူမ`
+- **မရီးဘက်မှ**: `မရီးမောင်`, `မရီးအစ်ကို`, `မရီးအစ်မ`, `မရီးညီမ`, `မရီးဖခင်`, `မရီးမိခင်`, `မရီးတူ`, `မရီးတူမ`, `မရီး၏ မောင်`, `မရီး၏ အစ်ကို`, `မရီး၏ ညီမ`, `မရီး၏ အစ်မ`, `မရီး၏ ဖခင်`, `မရီး၏ မိခင်`, `မရီး၏ တူ`, `မရီး၏ တူမ`
+- **ခယ်မဘက်မှ**: `ခယ်မခင်ပွန်း`, `ခယ်မသား`, `ခယ်မသမီး`, `ခယ်မ၏ သား`, `ခယ်မ၏ သမီး`
+- **ခဲအိုဘက်မှ**: `ခဲအိုညီ`, `ခဲအိုအစ်ကို`, `ခဲအိုအစ်မ`, `ခဲအိုညီမ`, `ခဲအိုဖခင်`, `ခဲအိုမိခင်`, `ခဲအို၏ ညီ`, `ခဲအို၏ အစ်ကို`, `ခဲအို၏ ညီမ`, `ခဲအို၏ အစ်မ`, `ခဲအို၏ ဖခင်`, `ခဲအို၏ မိခင်`
+- **ယောက်ဖဘက်မှ**: `ယောက်ဖဇနီး`, `ယောက်ဖညီ`, `ယောက်ဖအစ်ကို`, `ယောက်ဖအစ်မ`, `ယောက်ဖညီမ`, `ယောက်ဖဖခင်`, `ယောက်ဖမိခင်`, `ယောက်ဖ၏ ညီ`, `ယောက်ဖ၏ အစ်ကို`, `ယောက်ဖ၏ အစ်မ`, `ယောက်ဖ၏ ညီမ`, `ယောက်ဖ၏ ဖခင်`, `ယောက်ဖ၏ မိခင်`
+- **မတ်ဘက်မှ**: `မတ်ဇနီး`, `မတ်သား`, `မတ်သမီး`, `မတ်၏ သား`, `မတ်၏ သမီး`
 - **မြေးချွေးမ / မြေးသားမက်ဘက်မှ**: `မြေးချွေးမ၏ အစ်ကို`, `မြေးချွေးမ၏ မောင်`, `မြေးချွေးမ၏ အစ်မ`, `မြေးချွေးမ၏ ညီမ`, `မြေးချွေးမ၏ ဖခင်`, `မြေးချွေးမ၏ မိခင်`, `မြေးသားမက်၏ အစ်ကို`, `မြေးသားမက်၏ ညီ`, `မြေးသားမက်၏ အစ်မ`, `မြေးသားမက်၏ ညီမ`, `မြေးသားမက်၏ ဖခင်`, `မြေးသားမက်၏ မိခင်`
 
 #### ၉။ မအေတူဖအေကွဲ / ဖအေတူမအေကွဲ ဆွေမျိုးများ (Half-Sibling Relatives)
@@ -326,12 +331,12 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
      - Groups all duplicates in `duplicatePersons` (UI Finder panel) and exports a dedicated `Duplicate Person` sheet in the Error Report.
 3. **Intra-Household Parent Name & Age / Family Logic Checks (Hard Errors)**
    - **Age Reference Date**: Uses exact calendar age relative to the row's valid `submission_date` when available (falling back to today's date) so older files remain stable when re-checked in a later year.
-   - **Extreme Age Check (`အသက် နှင့် မွေးသက္ကရာဇ်`)**: Flags any row with calculated age **`> 110` years** as a Hard Error to catch mistyped birth years (e.g. `၁၉၀၂` vs `၂၀၀၂`).
+   - **Extreme Age Check (`အသက် နှင့် မွေးသက္ကရာဇ်`)**: Flags any row with calculated age **`> 120` years** as a Hard Error to catch mistyped birth years (e.g. `၁၉၀၂` vs `၂၀၀၂`); ages `111–120` pass cleanly and populate `fileSummary.elderlyReviewList` (Non-Blocking Review Notice).
    - **Intra-Household Parent Name Spelling Consistency (`မိဘအမည် ကိုက်ညီမှု`)**: Compares each `သား`/`သမီး` row's `fathers_name` / `mothers_name` against the household's male/female `ဦးစီး`/`ဇနီး`/`ခင်ပွန်း` name; flags close spelling typos (matching Myanmar skeleton or Levenshtein `<= 2`, min length `>= 3`) while ignoring completely distinct step-parent names.
    - **Child & Grandchild Age Inversion Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Never compares `သား`/`သမီး` against `ဇနီး`/`ခင်ပွန်း` (supports remarried households with younger stepmothers/stepfathers). Flags `သား`/`သမီး` **only** when their parent name matches `ဦးစီး` AND `childAge >= headAge` (impossible biological inversion). Flags `မြေး` **only** when `grandchildAge >= headAge` (no 24-year gap restriction).
-   - **Parent / Grandparent vs. Head Age Inversion Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` or `အဘိုး`/`အဘွား` **only** when `<= headAge` (impossible inversion; no 12/24-year gap restriction so remarriage/step-parents and rural early marriages pass cleanly).
+   - **Parent / Grandparent vs. Head Age Inversion Logic (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဖခင်`/`မိခင်` or `အဘိုး`/`အဘွား` **only** when `<= headAge` (a biological son serving as `ဦးစီး` with older elderly `ဖခင်`/`မိခင်` passes cleanly).
    - **Underage Head or Spouse (`အသက် နှင့် တော်စပ်ပုံ`)**: Flags `ဦးစီး`, `ဇနီး`, or `ခင်ပွန်း` aged `< 15`.
-   - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` (no upper age limit so adult university/religious/vocational students pass cleanly).
+   - **Student Occupation vs. Age (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags `ကျောင်းသား`/`ကျောင်းသူ` aged `< 4` or `> 80` (adult university/religious/vocational students pass cleanly while catching `၁၉၁၂` vs `၂၀၁၂` student birth-year typos).
    - **Young Child with Impossible Occupation (`အသက် နှင့် အလုပ်အကိုင်`)**: Flags age `< 6` (infants/toddlers 0–5) with any non-dependent occupation (outside `မှီခို`, `မရှိ`, `ကလေး`, `မူကြို`, `ကျောင်းသား`, `ကျောင်းသူ`), and age `< 12` **only** with strictly impossible adult-credential/retiree roles (`ပင်စင်စား`, `အငြိမ်းစား`, `ယာဉ်မောင်း`, `ဆရာဝန်`, `သူနာပြု`, `အုပ်ချုပ်ရေးမှူး`, `ဝန်ထမ်း`). Family farming/trade occupations (`တောင်သူ`, `တောင်ယာ`, `လယ်ယာ`, `လက်ဖက်`, `ရောင်းဝယ်`, `ကုန်သည်`) are allowed from age `6+`.
 4. **Parent Name Requirement & Non-Blank Occupation (Hard Errors)**
    - **At Least One Parent Name Required (Hard Error)**: Every row must contain at least `Father's Name` **or** `Mother's Name`. Having only one of the two passes cleanly; leaving **both** blank (or `'-'`) triggers a **Hard Error** (`အဖေ / အမေအမည်`) and increments `fileSummary.missingBothParentsCount`.

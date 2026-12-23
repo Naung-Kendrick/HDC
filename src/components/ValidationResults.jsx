@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   FileWarning,
+  Info,
   Download,
   Upload,
   Search,
@@ -459,6 +460,43 @@ const ValidationResults = ({
                       ? `Excel ဖိုင်တွင် Cell များ ပေါင်းစပ်ခြင်း (Merge Cells) မပြုလုပ်ရပါ (${checkResults.mergedCellRanges.join('၊ ')})။ Unmerge လုပ်ပြီး "Re-upload" ဖြင့် ပြန်လည်စစ်ဆေးပါ။ (Do not merge cells in Excel; unmerge and re-upload.)`
                       : 'အောက်ပါဇယားတွင် အမှားများကို စစ်ဆေးပါ သို့မဟုတ် Error Report (.xlsx) ဒေါင်းလုဒ်လုပ်၍ Excel တွင် ပြင်ဆင်ပြီး “Re-upload” ဖြင့် တစ်ချက်တည်း ပြန်စစ်ပါ။'}
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Non-Blocking Elderly Review Notice (Ages 111–120) */}
+      {(checkResults.fileSummary?.elderlyReviewList?.length || 0) > 0 && (
+        <div
+          role="note"
+          className="border border-[#FDE68A] bg-[#FFFBEB] flex"
+        >
+          <div className="w-1.5 flex-shrink-0 bg-[#D97706]" />
+          <div className="p-3.5 flex items-start gap-3">
+            <Info size={18} className="text-[#B45309] flex-shrink-0 mt-0.5" />
+            <div className="text-[13px] text-[#78350F] min-w-0">
+              <p className="font-semibold my-myanmar">
+                အသက် ၁၁၁–၁၂၀ နှစ်ကြား အသက်ကြီးသူ ({checkResults.fileSummary.elderlyReviewList.length} ဦး) တွေ့ရှိပါသည် — အမှားအဖြစ် မသတ်မှတ်ပါ (Non-Blocking Review Notice)
+              </p>
+              <p className="text-[12px] text-[#92400E] mt-0.5 my-myanmar">
+                ဤလိုင်းများကြောင့် စစ်ဆေးမှု မကျရှုံးပါ။ မွေးသက္ကရာဇ် မှားရိုက်မိခြင်း (ဥပမာ ၁၉၁၃ ↔ ၂၀၁၃) မဟုတ်ကြောင်း အောက်ပါလိုင်းများကို တစ်ချက်ပြန်စစ်ပေးပါ —
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {checkResults.fileSummary.elderlyReviewList.map((item) => (
+                  <span
+                    key={`${item.rowNumber}-${item.dob}`}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-white border border-[#FCD34D] text-[12px] text-[#78350F] my-myanmar"
+                  >
+                    <span className="font-mono font-semibold text-[#B45309]">
+                      #{item.rowNumber}
+                    </span>
+                    <span>{item.name}</span>
+                    <span className="text-[#92400E]">
+                      ({item.dob} / {item.age} နှစ်)
+                    </span>
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         </div>
