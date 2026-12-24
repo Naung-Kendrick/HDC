@@ -806,3 +806,158 @@ test('Zero-width characters never trigger ghost errors and duplicate English Pre
   assert.ok(prevErr.issue.includes('NTU-127191'));
   assert.equal(prevErr.issue.includes('NTU-၁၂၇၁၉၁'), false);
 });
+
+test('Strict 1 File = 1 Exact Ward/Village/Group, 1 Exact Township, 1 Exact District rejects any single-row or multi-village mismatch', () => {
+  // 1) 1 mismatched row out of 100 for Ward/Village/Group, Township, and District
+  const rows100 = [STANDARD_CSV_HEADERS];
+  for (let i = 1; i <= 100; i++) {
+    const isOutlier = i === 100;
+    rows100.push(
+      makeValidRow({
+        household_no: `ကောင်းတပ်-${arabicDigitStr(i)}`,
+        name: `ဦးအောင်${arabicDigitStr(i)}`,
+        ward_village_group: isOutlier
+          ? 'ကောင်းသာ ရွာ, ကောင်းတပ် အုပ်စု'
+          : 'ကောင်းတပ် ရွာ, ကောင်းတပ် အုပ်စု',
+        township: isOutlier ? 'မန်တုံ မြို့နယ်' : 'နမ္မတူ မြို့နယ်',
+        district: isOutlier ? 'နမ့်ဆန် ခရိုင်' : 'မန်တုံ ခရိုင်',
+        previous_id_no: '',
+        taang_land_id_no: '',
+      })
+    );
+  }
+  const res100 = processData(rows100, { sheetNames: ['Sheet1'] });
+  assert.equal(res100.isValid, false);
+  assert.equal(res100.errors.length, 1);
+  const outlierErr = res100.errors[0];
+  assert.equal(outlierErr.rowNumber, 101);
+  assert.ok(
+    outlierErr.spellingIssues.some(
+      (s) =>
+        s.field === 'ရပ်ကွက်/ရွာ/အုပ်စု' &&
+        s.issue.includes('99 rows') &&
+        s.issue.includes('1 rows')
+    )
+  );
+  assert.ok(
+    outlierErr.spellingIssues.some(
+      (s) => s.field === 'မြို့နယ်' && s.issue.includes('99 rows') && s.issue.includes('1 rows')
+    )
+  );
+  assert.ok(
+    outlierErr.spellingIssues.some(
+      (s) => s.field === 'ခရိုင်' && s.issue.includes('99 rows') && s.issue.includes('1 rows')
+    )
+  );
+
+  // 2) Two distinct villages under the same group (plus ဟောင်း/သစ် locality pair & numbered wards) MUST fail and flag EVERY non-primary row
+  const multiVillageRaw = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၁',
+      name: 'ဦးတစ်',
+      ward_village_group: 'ပန်ခမ်းဟောင်း ရွာ, ကောင်းတပ် အုပ်စု',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၂',
+      name: 'ဦးနှစ်',
+      ward_village_group: 'ပန်ခမ်းဟောင်း ရွာ , ကောင်းတပ် အုပ်စု', // harmless comma spacing -> matches primary
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၃',
+      name: 'ဦးသုံး',
+      ward_village_group: 'ပန်ခမ်းဟောင်း ရွာ, ကောင်းတပ် အုပ်စု',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၄',
+      name: 'ဦးလေး',
+      ward_village_group: 'ပန်ခမ်းသစ် ရွာ, ကောင်းတပ် အုပ်စု', // locality modifier pair -> still rejected!
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'ကောင်းတပ်-၅',
+      name: 'ဦးငါး',
+      ward_village_group: 'ကောင်းသာ ရွာ, ကောင်းတပ် အုပ်စု', // 2nd distinct village under same group -> rejected!
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const multiVillageRes = processData(multiVillageRaw, { sheetNames: ['Sheet1'] });
+  assert.equal(multiVillageRes.isValid, false);
+  const flaggedRows = multiVillageRes.errors.map((e) => e.rowNumber);
+  assert.deepEqual(flaggedRows, [5, 6]);
+  for (const rNum of [5, 6]) {
+    const errObj = multiVillageRes.errors.find((e) => e.rowNumber === rNum);
+    assert.ok(
+      errObj.spellingIssues.some(
+        (s) =>
+          s.field === 'ရပ်ကွက်/ရွာ/အုပ်စု' &&
+          s.issue.includes('Multiple Ward/Village/Group values in one file')
+      )
+    );
+  }
+
+  // 3) Numbered wards mixed in one file (ရပ်ကွက်(၁) vs ရပ်ကွက်(၂)) MUST fail and flag every mismatched row
+  const numberedWardsMixed = [
+    STANDARD_CSV_HEADERS,
+    makeValidRow({
+      household_no: 'မိုင်းဘော်(၁)-၁',
+      name: 'ဦးတစ်',
+      ward_village_group: 'ရပ်ကွက်(၁)',
+      township: 'မိုင်းဘော် မြို့နယ်',
+      district: 'မန်တုံ ခရိုင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်နှစ်',
+      gender: 'မ',
+      household_relationship: 'ဇနီး',
+      ward_village_group: 'ရပ်ကွက်(၁)',
+      township: 'မိုင်းဘော် မြို့နယ်',
+      district: 'မန်တုံ ခရိုင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: 'မိုင်းဘော်(၂)-၁',
+      name: 'ဦးသုံး',
+      ward_village_group: 'ရပ်ကွက်(၂)',
+      township: 'မိုင်းဘော် မြို့နယ်',
+      district: 'မန်တုံ ခရိုင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+    makeValidRow({
+      household_no: '',
+      name: 'ဒေါ်လေး',
+      gender: 'မ',
+      household_relationship: 'ဇနီး',
+      ward_village_group: 'ရပ်ကွက်(၂)',
+      township: 'မိုင်းဘော် မြို့နယ်',
+      district: 'မန်တုံ ခရိုင်',
+      previous_id_no: '',
+      taang_land_id_no: '',
+    }),
+  ];
+  const mixedWardsRes = processData(numberedWardsMixed, { sheetNames: ['Sheet1'] });
+  assert.equal(mixedWardsRes.isValid, false);
+  assert.deepEqual(
+    mixedWardsRes.errors
+      .filter((e) => e.spellingIssues.some((s) => s.field === 'ရပ်ကွက်/ရွာ/အုပ်စု'))
+      .map((e) => e.rowNumber),
+    [4, 5]
+  );
+});
+
+function arabicDigitStr(n) {
+  return String(n).replace(/[0-9]/g, (d) => '၀၁၂၃၄၅၆၇၈၉'[Number(d)]);
+}

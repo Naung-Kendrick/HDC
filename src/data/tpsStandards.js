@@ -20,8 +20,8 @@ export const FILE_REQUIREMENTS = [
     en: 'First data row and every "ဦးစီး" row must explicitly contain Household No. (no carry-forward)',
   },
   {
-    mm: 'ဖိုင်တစ်ဖိုင်တွင် ခရိုင်တစ်ခု နှင့် မြို့နယ်တစ်ခုတည်းသာ ပါဝင်ရမည်',
-    en: 'One District and one Township per file',
+    mm: 'ဖိုင်တစ်ဖိုင်တွင် ရပ်ကွက်/ရွာ/အုပ်စု (၁) ခု၊ မြို့နယ် (၁) ခု နှင့် ခရိုင် (၁) ခုတည်းသာ ပါဝင်ရမည်',
+    en: '1 File = 1 Exact Ward/Village/Group, 1 Exact Township, 1 Exact District',
   },
 ];
 
@@ -203,7 +203,7 @@ export const TPS_STANDARD_GROUPS = [
       { num: 24, text: 'ဦးစီး လိုင်းတိုင်းတွင် အိမ်ထောင်စုနံပါတ် အသစ် မဖြစ်မနေ ဖြည့်ရမည် (ရှေ့နံပါတ်ကို အလိုအလျောက် ဆက်မယူပါ)။ အိမ်ထောင်စုတစ်ခုလျှင် ဦးစီး (၁) ဦးတည်းသာ ရှိရမည်။ (Every "ဦးစီး" row requires an explicit Household No.; exactly 1 head per household.)' },
       { num: 25, text: 'အိမ်ထောင်စုနံပါတ်များကို ကြားခံထပ်ခြင်း (Non-contiguous duplicate Household No.) နှင့် အစဉ်လိုက် ကျော်သွားသော နံပါတ်များ (Sequence gaps) ကို Error အဖြစ် ပယ်ချပါမည်။' },
       { num: 26, text: "Ta'ang Land ID No. ထပ်ခြင်း၊ Previous ID No. ထပ်ခြင်း နှင့် လူပုဂ္ဂိုလ်ထပ်ခြင်း (Name + Date of Birth + Father's Name နှင့် အဖေအမည်ဗလာဖြစ်ပါက Mother's Name fallback) အားလုံးကို Hard Error အဖြစ် ပယ်ချပြီး သီးသန့် Finder ဇယားများနှင့် Error Report (.xlsx) Sheet များတွင် အုပ်စုလိုက် ဖော်ပြပေးပါမည်။" },
-      { num: 27, text: 'ဖိုင်တစ်ဖိုင်တွင် District (၁) ခု နှင့် Township (၁) ခုတည်းသာ ပါဝင်ရမည်။ Intra-file Segment-Level Myanmar Fuzzy Typo Detector အပြင် Official Ta\'ang Land Gazetteer ဖြင့် ဖိုင်တစ်ခုလုံး တစ်သမတ်တည်း စာလုံးပေါင်းမှားနေသော ခရိုင်/မြို့နယ်/ရပ်ကွက်/အုပ်စု/ရွာ အမည်များ (ဥပမာ - ဟိုမန် အုပ်စု → ဟိုမန်း အုပ်စု၊ နမ္မတု မြို့နယ် → နမ္မတူ မြို့နယ်) ကိုလည်း Hard Error အဖြစ် စစ်ဆေးပေးပါသည်။' },
+      { num: 27, text: 'ဖိုင်တစ်ဖိုင်တွင် တူညီသော Ward / Village / Group (၁) ခု၊ Township (၁) ခု နှင့် District (၁) ခုတည်းသာ ပါဝင်ရမည် (အုပ်စုတူသော်လည်း ရွာနှစ်ရွာ သို့မဟုတ် ရပ်ကွက်နှစ်ခု ရောနှောပါဝင်ပါက ကွဲလွဲနေသော လိုင်းတိုင်းကို Hard Error အဖြစ် ပယ်ချပါမည်)။ ထို့အပြင် Official Ta\'ang Land Gazetteer ဖြင့် ဖိုင်တစ်ခုလုံး တစ်သမတ်တည်း စာလုံးပေါင်းမှားနေသော ခရိုင်/မြို့နယ်/ရပ်ကွက်/အုပ်စု/ရွာ အမည်များ (ဥပမာ - ဟိုမန် အုပ်စု → ဟိုမန်း အုပ်စု၊ နမ္မတု မြို့နယ် → နမ္မတူ မြို့နယ်) ကိုလည်း Hard Error အဖြစ် စစ်ဆေးပေးပါသည်။' },
       { num: 28, text: 'ကျား/မ နှင့် တော်စပ်ပုံ ကိုက်ညီရမည် (ဥပမာ - ခင်ပွန်း + မ ❌၊ ဇနီး + ကျား ❌)။ ကျား/မ နှင့် အလုပ်အကိုင် (ကျောင်းသား + မ ❌၊ ကျောင်းသူ + ကျား/က ❌) နှင့် အမည်ရှေ့ဆက်နှင့် ကျား/မ မကိုက်ညီပါကလည်း Error အဖြစ် ပယ်ချပါမည်။' },
       { num: 29, text: 'ExcelJS ဖြင့် စစ်ဆေးပြီး Merge Cells၊ Hidden Sheets၊ Excel Formula Error (#REF!, #N/A, #VALUE!) နှင့် Header ထပ်နေမှုများကို လက်မခံပါ (Max 10MB)။ Verified Export တွင် canonical headers ("House NO.")၊ household_no/date/previous_id/occupation normalize၊ carry-forward ဖြည့်သွင်းခြင်း၊ freeze header row နှင့် zero-width/formula injection ရှင်းလင်းခြင်းတို့ကို အလိုအလျောက် ပြုလုပ်ပေးပါသည်။' },
       { num: 30, text: "Ta'ang Land ID No. သည် တစ်ဦးချင်းနှင့် အိမ်ထောင်စုအလိုက် Optional ဖြစ်ပြီး ဗလာထားနိုင်ပါသည်။ သို့သော် ဖိုင်အတွင်း တူညီသော Ta'ang Land ID (Space/Hyphen/မြန်မာဂဏန်း ကွဲလွဲမှုအပါအဝင်) နှစ်ကြိမ်နှင့်အထက် ထပ်နေပါက Hard Error အဖြစ် ပယ်ချပြီး Duplicate Ta'ang Land ID Finder နှင့် Error Report တွင် အုပ်စုလိုက် ဖော်ပြပေးပါမည်။" },

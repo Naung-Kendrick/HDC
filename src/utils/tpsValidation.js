@@ -12,6 +12,7 @@ import {
   isDistinctLegitimatePair,
   isZawgyi,
   myanmarToArabicDigits,
+  normalizeCommaList,
   resolveHeaderKey,
   stripLocationSuffix,
   toMyanmarSkeleton,
@@ -853,6 +854,7 @@ export const processData = (rawData, meta = {}) => {
 
   const districtRowsMap = new Map();
   const townshipRowsMap = new Map();
+  const wardVillageGroupRowsMap = new Map();
   const locationCountMap = new Map();
   const wardSegments = new Map();
   const groupSegments = new Map();
@@ -974,7 +976,10 @@ export const processData = (rawData, meta = {}) => {
       ? ''
       : cleanText(data.ward_village_group);
     if (locVal) {
-      locationCountMap.set(locVal, (locationCountMap.get(locVal) || 0) + 1);
+      const wvgKey = normalizeCommaList(locVal);
+      if (!wardVillageGroupRowsMap.has(wvgKey)) wardVillageGroupRowsMap.set(wvgKey, []);
+      wardVillageGroupRowsMap.get(wvgKey).push(item);
+      locationCountMap.set(wvgKey, (locationCountMap.get(wvgKey) || 0) + 1);
       const segments = locVal.split(',').map((s) => cleanText(s)).filter(Boolean);
       for (const seg of segments) {
         const segType = detectWardVillageGroupType(seg);
@@ -1486,7 +1491,7 @@ export const processData = (rawData, meta = {}) => {
     }
   }
 
-  // Rule 3A: Single District & Single Township per File (Hard Error)
+  // Rule 3A: Strict "1 File = 1 Exact Ward/Village/Group, 1 Exact Township, 1 Exact District" (Hard Error on ANY mismatch)
   const formatRowRefs = (items, limit = 10) => {
     const nums = items.map((i) => i.rowNumber);
     return nums.length <= limit
@@ -1538,53 +1543,34 @@ export const processData = (rawData, meta = {}) => {
     }
   }
 
-  // Rule 3B: Segment-Level Myanmar Fuzzy Typo Detector
+  if (wardVillageGroupRowsMap.size > 1) {
+    const sortedWvg = Array.from(wardVillageGroupRowsMap.entries()).sort(
+      (a, b) => b[1].length - a[1].length
+    );
+    const summaryStr = sortedWvg
+      .map(([val, list]) => `"${val}" (${list.length} rows: Row ${formatRowRefs(list)})`)
+      .join('၊ ');
+    const primaryWvg = sortedWvg[0][0];
+    for (const [wvgVal, list] of sortedWvg) {
+      if (wvgVal === primaryWvg) continue;
+      for (const item of list) {
+        addRowError(
+          item.rowNumber,
+          item.data,
+          'ရပ်ကွက်/ရွာ/အုပ်စု',
+          item.data.ward_village_group,
+          `ဖိုင်တစ်ဖိုင်တည်းတွင် ရပ်ကွက်/ရွာ/အုပ်စု တစ်ခုထက်ပို၍ ပါဝင်နေပါသည် (${summaryStr}) — ဖိုင်တစ်ဖိုင်လျှင် တူညီသော ရပ်ကွက်/ရွာ/အုပ်စု တစ်ခုတည်းသာ ဖြစ်ရပါမည် (Multiple Ward/Village/Group values in one file: ${summaryStr}; 1 file must contain only 1 exact Ward/Village/Group)`
+        );
+      }
+    }
+  }
+
+  // Rule 3B: Household No. Prefix Fuzzy Typo Detector
   const sortSegmentEntries = (segMap) =>
     Array.from(segMap.entries()).sort(
       (a, b) =>
         b[1].households.size - a[1].households.size || b[1].rows.length - a[1].rows.length
     );
-
-  const checkSingleEntitySegments = (segMap, fieldLabel, entityLabelMm, entityLabelEn) => {
-    if (segMap.size <= 1) return;
-    const sorted = sortSegmentEntries(segMap);
-    const [dominant, domEntry] = sorted[0];
-    const baseDom = stripLocationSuffix(dominant);
-    const domHH = domEntry.households.size;
-    const domRows = domEntry.rows.length;
-    const fullBreakdown = sorted
-      .map(([val, e]) => `"${val}" (${e.households.size} အထစ / ${e.rows.length} ကြောင်း)`)
-      .join('၊ ');
-
-    for (let i = 1; i < sorted.length; i++) {
-      const [minor, minorEntry] = sorted[i];
-      const baseMinor = stripLocationSuffix(minor);
-      const minorHH = minorEntry.households.size;
-      const minorRows = minorEntry.rows.length;
-
-      const isCloseTypo =
-        !isDistinctLegitimatePair(baseMinor, baseDom) &&
-        (toMyanmarSkeleton(baseMinor) === toMyanmarSkeleton(baseDom) ||
-          (Math.min(baseMinor.length, baseDom.length) >= 3 &&
-            getLevenshteinDistance(baseMinor, baseDom) <= 2));
-
-      if (isCloseTypo) {
-        const msg = `ရပ်ကွက်/အုပ်စုအမည် "${minor}" (${minorHH} အထစ / ${minorRows} ကြောင်း) သည် ဤဖိုင်တွင် အများဆုံးသုံးထားသော "${dominant}" (${domHH} အထစ / ${domRows} ကြောင်း) နှင့် စာလုံးပေါင်း ကွဲလွဲနေပါသည် — အုပ်စု/ရပ်ကွက် သီးခြားမကွဲသွားစေရန် "${dominant}" ဟု ပြင်ဆင်ပါ (Possible spelling typo of "${dominant}")`;
-        for (const rowItem of minorEntry.rows) {
-          addRowError(rowItem.rowNumber, rowItem.data, fieldLabel, minor, msg);
-        }
-      } else {
-        const anchor = minorEntry.rows[0];
-        addRowError(
-          anchor.rowNumber,
-          anchor.data,
-          fieldLabel,
-          minor,
-          `ဖိုင်အတွင်း ${entityLabelMm} တစ်ခုထက်ပို၍ တွေ့ရှိပါသည်: ${fullBreakdown} (Multiple distinct ${entityLabelEn} values detected)`
-        );
-      }
-    }
-  };
 
   const checkMultiEntityFuzzyTypos = (segMap, fieldLabel, entityLabelMm, entityLabelEn) => {
     if (segMap.size <= 1) return;
@@ -1622,9 +1608,6 @@ export const processData = (rawData, meta = {}) => {
     }
   };
 
-  checkSingleEntitySegments(wardSegments, 'ရပ်ကွက်/ရွာ/အုပ်စု', 'ရပ်ကွက်', 'wards');
-  checkSingleEntitySegments(groupSegments, 'ရပ်ကွက်/ရွာ/အုပ်စု', 'အုပ်စု', 'village groups');
-  checkMultiEntityFuzzyTypos(villageSegments, 'ရပ်ကွက်/ရွာ/အုပ်စု', 'ကျေးရွာအမည်', 'village');
   checkMultiEntityFuzzyTypos(
     hnPrefixes,
     'အိမ်ထောင်စုနံပါတ်',

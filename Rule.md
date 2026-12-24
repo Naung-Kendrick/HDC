@@ -342,12 +342,11 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
    - **At Least One Parent Name Required (Hard Error)**: Every row must contain at least `Father's Name` **or** `Mother's Name`. Having only one of the two passes cleanly; leaving **both** blank (or `'-'`) triggers a **Hard Error** (`အဖေ / အမေအမည်`) and increments `fileSummary.missingBothParentsCount`.
    - **Non-Blank `Occupation` (Hard Error)**: Leaving `Occupation` blank or `'-'` triggers a **Hard Error** (`အလုပ်အကိုင် (ဗလာ)`) and is counted in `fileSummary.blankOccupationCount` and `exportErrorReport()`.
 5. **File-Level Location & Prefix Consistency (Hard Errors)**
-   - **Single District & Single Township per File (Hard Error)**: More than 1 unique `district` or `township` triggers a hard error listing conflicting values, counts, and row numbers.
-   - **Segment-Level Myanmar Fuzzy Typo Detector**:
-     - Splits `ward_village_group` by `,` into `wardSegments`, `groupSegments`, and `villageSegments` (plus `hnPrefixes`), tracking row lists and unique household sets.
-     - Normalizes text via `stripLocationSuffix` and `toMyanmarSkeleton` (strips tone marks `း`, `့`, `ံ`, normalizes `ါ→ာ`, `ီ→ိ`, `ူ→ု`, removes spaces/parentheses/hyphens).
-     - False-positive guard (`isDistinctLegitimatePair`): skips pairs differing by numbers (e.g. `မိုင်းဘော်(၁)` vs `မိုင်းဘော်(၂)`) or standard locality modifiers (`အထက်`/`အောက်`, `အရှေ့`/`အနောက်`, `တောင်`/`မြောက်`, `ဟောင်း`/`သစ်`, `ကြီး`/`လေး`, `မ`/`ခွဲ`).
-     - Close typos on wards/groups, villages, or `Household No.` prefixes flag a **Hard Error** on **every affected row** showing household and row counts for both the typo and dominant spelling. Completely distinct second wards/groups also flag a **Hard Error**; distinct multi-village group files produce no false-positive errors.
+   - **Strict "1 File = 1 Exact Ward/Village/Group, 1 Exact Township, 1 Exact District" (Hard Error on ANY mismatch)**:
+     - Tracks `districtRowsMap` (`cleanText(data.district)`), `townshipRowsMap` (`cleanText(data.township)`), and `wardVillageGroupRowsMap` (`normalizeCommaList(cleanText(data.ward_village_group))`).
+     - Whenever any of the 3 maps has `.size > 1` (even 1 row out of 100, two different villages under the same group, `ဟောင်း`/`သစ်` locality pairs, or numbered wards), treats the most frequent value as the display reference and flags **every** row belonging to any non-primary value as a Hard Error (`ခရိုင်`, `မြို့နယ်`, or `ရပ်ကွက်/ရွာ/အုပ်စု`) with the full bilingual breakdown of distinct values, counts, and row numbers.
+   - **Household No. Prefix Fuzzy Typo Detector**:
+     - Checks `hnPrefixes` via `toMyanmarSkeleton` and Levenshtein distance (`isDistinctLegitimatePair` guarded) to catch accidental spelling typos in `Household No.` prefixes across rows.
    - **Official Ta'ang Land Gazetteer Check (`src/data/taangGazetteer.js`, Hard Error)**:
      - Catches **whole-file consistent spelling typos** (even when 100% of rows contain the same typo, e.g. `ဟိုမန် အုပ်စု` → `ဟိုမန်း အုပ်စု`, `ကောင်းခါ ရွာ` → `ကောင်းခါး ရွာ`, `နမ္မတု မြို့နယ်` → `နမ္မတူ မြို့နယ်`, `မန်တုန် ခရိုင်` → `မန်တုံ ခရိုင်`) via explicit typo aliases and tone-insensitive Myanmar skeleton matching against canonical Districts, Townships, Wards, Groups, and Villages.
      - Zero false positives: legitimate unlisted remote village names that do not collide with any official gazetteer entry pass cleanly.
