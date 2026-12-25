@@ -93,6 +93,10 @@ test('Core field validators enforce TPS standards strictly', () => {
   assert.equal(formatDateCellToMyanmar(new Date('2025-06-14T17:30:00.000Z')), '၁၅.၀၆.၂၀၂၅');
 
   // Gender & Compound Relationships (including extended indirect in-law relationships)
+  assert.equal(DICTS.nationalities.length, 197);
+  assert.equal(new Set(DICTS.nationalities).size, 197);
+  assert.equal(validateMyanmarText('လွယ်လ', 'nationality'), null);
+  assert.equal(validateMyanmarText('လွယ်လ', 'resident_status'), null);
   assert.equal(DICTS.relationships.length, 285);
   assert.equal(new Set(DICTS.relationships).size, 285);
   assert.equal(validateGender('က'), null);

@@ -43,8 +43,8 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 | 8 | `Occupation` | `occupation` | အလုပ်အကိုင် | **Yes** | Myanmar Unicode **or** English allowed (blank is Hard Error) | `တောင်သူ` / `လက်ဖက်` / `NGO` |
 | 9 | `Previous ID No.` | `previous_id_no` | ယခင်အမှတ်စဉ် | Conditional | Myanmar NRC or Regional/Legacy Code | `၁၃/နမတ(နိုင်)၀၅၀၉၈၃` / `E/KME-292998` |
 | 10 | `Ta'ang Land ID No.` | `taang_land_id_no` | တအာင်းပြည်မြေအမှတ် | Conditional | `"No - "` + `15–19` English digits only | `No - 01001412000123456` |
-| 11 | `Nationality` | `nationality` | လူမျိုး | **Yes** | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
-| 12 | `Resident Status` | `resident_status` | နေထိုင်ခွင့်အဆင့် | **Yes** | Strict Myanmar dictionary (196 allowed) | `တအာင်း` |
+| 11 | `Nationality` | `nationality` | လူမျိုး | **Yes** | Strict Myanmar dictionary (197 allowed) | `တအာင်း` |
+| 12 | `Resident Status` | `resident_status` | နေထိုင်ခွင့်အဆင့် | **Yes** | Strict Myanmar dictionary (197 allowed) | `တအာင်း` |
 | 13 | `Religious` | `religious` | ဘာသာ | **Yes** | Strict TPS dictionary (5 values ONLY) | `ဗုဒ္ဓ` / `ခရစ်ယာန်` / `အစ္စလာမ်` / `ဟိန္ဒူ` / `နတ်` |
 | 14 | `House NO.` | `house_no` | အိမ်နံပါတ် | No | Myanmar or English digits/text (`House No.` supported) | `၁၂` / `12` |
 | 15 | `Ward / Village / Group` | `ward_village_group` | ရပ်ကွက်/ရွာ/အုပ်စု | **Yes** | Myanmar Unicode + English comma `,` | `ကောင်းသာ ရွာ, အေးချမ်းသာယာ အုပ်စု` |
@@ -221,7 +221,7 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 
 ---
 
-## 5. `Nationality` & `Resident Status` Dictionary Rules (196 Allowed Values)
+## 5. `Nationality` & `Resident Status` Dictionary Rules (197 Allowed Values)
 
 - Applies to both **`Nationality`** (`nationality`) and **`Resident Status`** (`resident_status`).
 - **Single Nationality Only (Father's Lineage Rule)**:
@@ -230,10 +230,10 @@ Complete data validation, schema, character-encoding, formatting, and dictionary
 - **No Abbreviations**: e.g. `တအ`, `ကရ` are rejected and suggest `တအာင်း`, `ကရင်`.
 - **Closest-Match Suggestions**: Non-standard inputs (such as `နီပေါ`, `သျှမ်း`, `မြန်မာ`, `လီရှော`, or typos) are rejected with `"Did you mean ...?"` suggestions.
 
-### Complete Allowed `DICTS.nationalities` List (196 Entries)
+### Complete Allowed `DICTS.nationalities` List (197 Entries)
 
 #### Core & Additional Nationalities
-`တအာင်း`, `တရုတ်`, `ကုလား`, `ပြည်နယ်ခြားသား`, `မုန်းဝန်း`, `မုန်းဝန်း (ဗမာ)`, `မုန်းဝန်း(ဗမာ)`, `ခိုလုံလီဆူ`, `ခိုလုံလီရှော`, `ဂေါ်ရခါး`, `နီပေါလ်`, `အိန္ဒိယ`, `ဘင်္ဂါလီ`, `ပါကစ္စတန်`, `ဘင်္ဂလားဒေ့ရှ်`, `ပန်ချာပီ`
+`တအာင်း`, `တရုတ်`, `ကုလား`, `ပြည်နယ်ခြားသား`, `မုန်းဝန်း`, `မုန်းဝန်း (ဗမာ)`, `မုန်းဝန်း(ဗမာ)`, `ခိုလုံလီဆူ`, `ခိုလုံလီရှော`, `ဂေါ်ရခါး`, `နီပေါလ်`, `အိန္ဒိယ`, `ဘင်္ဂါလီ`, `ပါကစ္စတန်`, `ဘင်္ဂလားဒေ့ရှ်`, `ပန်ချာပီ`, `လွယ်လ`
 
 #### ၁။ ကချင်မျိုးနွယ်စု
 `ကချင်`, `တရုမ်း`, `ဒလောင်`, `ဂျိန်းဖော`, `ဂေါ်ရီ`, `ခခု`, `ဒူလင်း`, `မရူ (လော်ဝေါ်)`, `မရူ`, `လော်ဝေါ်`, `ရဝမ်`, `လရှီ (လချိတ်)`, `လရှီ`, `လချိတ်`, `အဇီး (ဇိုင်ဝါး)`, `အဇီး`, `ဇိုင်ဝါး`, `လီဆူ`
