@@ -332,12 +332,12 @@ test('processData enforces household head rules, parent name spelling check, chi
   assert.ok(row4.spellingIssues.some((s) => s.field === 'အဖေ / အမေအမည်'));
 });
 
-test('Extreme age (> 120 years) and elderly student (> 80) fail as Hard Error while elders 111–120 pass with review notice', () => {
+test('Extreme age (> 130 years) and elderly student (> 80) fail as Hard Error while elders 111–130 (including 1904-born age 121–122) pass with review notice', () => {
   const raw = [
     STANDARD_CSV_HEADERS,
     makeValidRow({
       household_no: 'ကောင်းတပ်-၁',
-      date_of_birth: '၁၅.၀၆.၁၉၀၂', // > 120 years old -> extreme age Hard Error
+      date_of_birth: '၁၅.၀၆.၁၈၉၂', // > 130 years old -> extreme age Hard Error
       submission_date: '၀၁.၀၆.၂၀၂၆',
       taang_land_id_no: '',
     }),
@@ -354,9 +354,9 @@ test('Extreme age (> 120 years) and elderly student (> 80) fail as Hard Error wh
       household_no: 'ကောင်းတပ်-၃',
       name: 'ဒေါ်မြ',
       gender: 'မ',
-      date_of_birth: '၀၁.၀၆.၁၉၀၆', // 120 years old -> passes with non-blocking elderlyReviewList notice
-      submission_date: '၀၁.၀၆.၂၀၂၆',
-      occupation: 'မှီခို',
+      date_of_birth: '၃၀.၁၁.၁၉၀၄', // 121 years old (born 30.11.1904 on 3.6.2026) -> passes cleanly!
+      submission_date: '၀၃.၀၆.၂၀၂၆',
+      occupation: 'လက်ဖက်',
       previous_id_no: '',
       taang_land_id_no: '',
     }),
@@ -382,46 +382,37 @@ test('Extreme age (> 120 years) and elderly student (> 80) fail as Hard Error wh
   assert.ok(row5);
   assert.ok(row5.spellingIssues.some((s) => s.field === 'အသက် နှင့် အလုပ်အကိုင်'));
   assert.ok(res.fileSummary.elderlyReviewList.some((x) => x.rowNumber === 3 && x.age === 112));
-  assert.ok(res.fileSummary.elderlyReviewList.some((x) => x.rowNumber === 4 && x.age === 120));
+  assert.ok(res.fileSummary.elderlyReviewList.some((x) => x.rowNumber === 4 && x.age === 121));
 
-  // Biological son as ဦးစီး with elderly parents (including 115-yr-old father) passes end-to-end
+  // Real-world household from paper register: Son as ဦးစီး (born 1972) + elderly biological father တာအိုက်ဖ (born 30.11.1904, age 121) passes 100% cleanly
   const sonHeadRaw = [
     STANDARD_CSV_HEADERS,
     makeValidRow({
-      household_no: 'ကောင်းတပ်-၁',
-      name: 'ဦးကျော်',
-      date_of_birth: '၁၅.၀၆.၁၉၈၈', // 37 yrs son as Head
-      fathers_name: 'ဦးဘကြီး',
-      mothers_name: 'ဒေါ်အေး',
+      household_no: 'ကယားကြီး-၁',
+      name: 'တာမောင်ညွန့်',
+      date_of_birth: '၂၈.၈.၁၉၇၂', // 53 yrs son as Head
+      gender: 'က',
+      fathers_name: 'တာအိုက်ဖ',
+      mothers_name: 'ယာအေးဂိန်း',
       household_relationship: 'ဦးစီး',
-      submission_date: '၀၁.၀၆.၂၀၂၆',
-      previous_id_no: '',
+      occupation: 'လက်ဖက်',
+      previous_id_no: '၁၃/နဆန(နိုင်)၀၈၄၈၇၉',
+      ward_village_group: 'ကယားကြီး ရွာ, ကယားကြီး အုပ်စု',
+      submission_date: '၃.၆.၂၀၂၆',
       taang_land_id_no: '',
     }),
     makeValidRow({
       household_no: '',
-      name: 'ဦးဘကြီး',
-      date_of_birth: '၁၅.၀၆.၁၉၁၁', // 114 yrs elderly biological father
-      gender: 'ကျား',
-      fathers_name: 'ဦးစံ',
-      mothers_name: 'ဒေါ်တင်',
+      name: 'တာအိုက်ဖ',
+      date_of_birth: '၃၀.၁၁.၁၉၀၄', // 121 yrs elderly biological father from official paper form
+      gender: 'က',
+      fathers_name: 'တာညွန့်မောင်',
+      mothers_name: '',
       household_relationship: 'ဖခင်',
-      occupation: 'မှီခို',
-      submission_date: '၀၁.၀၆.၂၀၂၆',
-      previous_id_no: '',
-      taang_land_id_no: '',
-    }),
-    makeValidRow({
-      household_no: '',
-      name: 'ဒေါ်အေး',
-      date_of_birth: '၁၅.၀၆.၁၉၄၅', // 80 yrs elderly biological mother
-      gender: 'မ',
-      fathers_name: 'ဦးမောင်',
-      mothers_name: 'ဒေါ်လှ',
-      household_relationship: 'မိခင်',
-      occupation: 'မှီခို',
-      submission_date: '၀၁.၀၆.၂၀၂၆',
-      previous_id_no: '',
+      occupation: 'လက်ဖက်',
+      previous_id_no: '၁၃/နဆန(နိုင်)၀၁၉၁၀၉',
+      ward_village_group: 'ကယားကြီး ရွာ, ကယားကြီး အုပ်စု',
+      submission_date: '၃.၆.၂၀၂၆',
       taang_land_id_no: '',
     }),
   ];
@@ -430,6 +421,7 @@ test('Extreme age (> 120 years) and elderly student (> 80) fail as Hard Error wh
   assert.equal(sonHeadRes.warnings.length, 0);
   assert.equal(sonHeadRes.fileSummary.elderlyReviewList.length, 1);
   assert.equal(sonHeadRes.fileSummary.elderlyReviewList[0].rowNumber, 3);
+  assert.equal(sonHeadRes.fileSummary.elderlyReviewList[0].age, 121);
 });
 
 test('Official Taang Gazetteer catches whole-file location typos with zero false positives on unlisted villages', () => {

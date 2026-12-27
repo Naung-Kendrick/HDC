@@ -215,7 +215,7 @@ export const formatDateCellToMyanmar = (val) => {
 export const parseAndValidateMyanmarDate = (
   text,
   fieldLabel = 'မွေးသက္ကရာဇ်',
-  { required = false, disallowFuture = false, minYear = 1900 } = {}
+  { required = false, disallowFuture = false, minYear = 1890 } = {}
 ) => {
   const isDob = fieldLabel === 'မွေးသက္ကရာဇ်';
   const exampleDate = isDob ? '၁၅.၀၆.၁၉၈၅' : '၁၀.၁၀.၂၀၂၆';
@@ -286,7 +286,7 @@ export const validateDateOfBirth = (text) =>
   parseAndValidateMyanmarDate(text, 'မွေးသက္ကရာဇ်', {
     required: true,
     disallowFuture: true,
-    minYear: 1900,
+    minYear: 1890,
   }).error;
 
 export const validateSubmissionDate = (text) =>

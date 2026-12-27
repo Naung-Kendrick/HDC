@@ -104,7 +104,14 @@ const ValidationResults = ({
 
   const passRate = useMemo(() => {
     if (!checkResults.totalRows) return 0;
-    return Math.round((checkResults.validRows.length / checkResults.totalRows) * 100);
+    if (
+      checkResults.validRows.length === checkResults.totalRows &&
+      checkResults.errors.length === 0
+    ) {
+      return 100;
+    }
+    const pct = (checkResults.validRows.length / checkResults.totalRows) * 100;
+    return pct >= 99.5 ? 99.9 : Math.round(pct);
   }, [checkResults]);
 
   const issueBreakdown = useMemo(() => {
@@ -465,7 +472,7 @@ const ValidationResults = ({
         </div>
       )}
 
-      {/* Non-Blocking Elderly Review Notice (Ages 111–120) */}
+      {/* Non-Blocking Elderly Review Notice (Ages 111–130) */}
       {(checkResults.fileSummary?.elderlyReviewList?.length || 0) > 0 && (
         <div
           role="note"
@@ -476,7 +483,7 @@ const ValidationResults = ({
             <Info size={18} className="text-[#B45309] flex-shrink-0 mt-0.5" />
             <div className="text-[13px] text-[#78350F] min-w-0">
               <p className="font-semibold my-myanmar">
-                အသက် ၁၁၁–၁၂၀ နှစ်ကြား အသက်ကြီးသူ ({checkResults.fileSummary.elderlyReviewList.length} ဦး) တွေ့ရှိပါသည် — အမှားအဖြစ် မသတ်မှတ်ပါ (Non-Blocking Review Notice)
+                အသက် ၁၁၁–၁၃၀ နှစ်ကြား အသက်ကြီးသူ ({checkResults.fileSummary.elderlyReviewList.length} ဦး) တွေ့ရှိပါသည် — အမှားအဖြစ် မသတ်မှတ်ပါ (Non-Blocking Review Notice)
               </p>
               <p className="text-[12px] text-[#92400E] mt-0.5 my-myanmar">
                 ဤလိုင်းများကြောင့် စစ်ဆေးမှု မကျရှုံးပါ။ မွေးသက္ကရာဇ် မှားရိုက်မိခြင်း (ဥပမာ ၁၉၁၃ ↔ ၂၀၁၃) မဟုတ်ကြောင်း အောက်ပါလိုင်းများကို တစ်ချက်ပြန်စစ်ပေးပါ —

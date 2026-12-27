@@ -617,12 +617,12 @@ export const processData = (rawData, meta = {}) => {
       const age = rowItem.ageYears;
       const ageMm = arabicToMyanmarDigits(age);
 
-      // Extreme Age Check (> 120 years old -> Hard Error; 111-120 years -> Non-blocking Review Notice)
-      if (age > 120) {
+      // Extreme Age Check (> 130 years old -> Hard Error; 111-130 years -> Non-blocking Review Notice so real 120+ elders pass)
+      if (age > 130) {
         spellingIssues.push({
           field: 'အသက် နှင့် မွေးသက္ကရာဇ်',
           value: `${parsedRow.date_of_birth} (${ageMm} နှစ်)`,
-          issue: `အသက် (${ageMm} နှစ်) သည် ၁၂၀ နှစ်ထက် ကျော်လွန်နေပါသည် — မွေးသက္ကရာဇ်ခုနှစ် "${parsedRow.date_of_birth}" ကို မှားရိုက်မိခြင်း ရှိ/မရှိ (ဥပမာ ၁၉၀၂ ↔ ၂၀၀၂) ပြန်လည်စစ်ဆေးပါ (Extreme age ${age} years exceeds 120; verify birth year in "${parsedRow.date_of_birth}")`,
+          issue: `အသက် (${ageMm} နှစ်) သည် ၁၃၀ နှစ်ထက် ကျော်လွန်နေပါသည် — မွေးသက္ကရာဇ်ခုနှစ် "${parsedRow.date_of_birth}" ကို မှားရိုက်မိခြင်း ရှိ/မရှိ ပြန်လည်စစ်ဆေးပါ (Extreme age ${age} years exceeds 130; verify birth year in "${parsedRow.date_of_birth}")`,
         });
         hasCriticalError = true;
       } else if (age > 110) {
@@ -1110,7 +1110,7 @@ export const processData = (rawData, meta = {}) => {
 
     const spouses = members.filter((m) => m.rawRel === 'ဇနီး' || m.rawRel === 'ခင်ပွန်း');
     const children = members.filter((m) => m.rawRel === 'သား' || m.rawRel === 'သမီး');
-    const grandchildren = members.filter((m) => m.rawRel === 'မြေး');
+    const grandchildren = members.filter((m) => m.rawRel === 'မြေး' || m.rawRel === 'မြစ်');
     const parents = members.filter((m) => m.rawRel === 'ဖခင်' || m.rawRel === 'မိခင်');
     const grandparents = members.filter((m) => m.rawRel === 'အဘိုး' || m.rawRel === 'အဘွား');
 
